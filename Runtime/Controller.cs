@@ -553,23 +553,25 @@ namespace Balancy
                     case Notifications.NotificationType.OnABTestStarted: {
 #if UNITY_WEBGL && !UNITY_EDITOR
                         IntPtr abTestInfoPtr = LibraryMethods.General.balancyNotification_GetAbTestInfo(notificationId);
-                        var abTestInfo = Profiles.System.TestsInfo.FindAbTestInfo(abTestInfoPtr);
+                        var abTestInfo = Profiles.System?.TestsInfo?.FindAbTestInfo(abTestInfoPtr);
 #else
                         var notificationTyped = Marshal.PtrToStructure<Notifications.LiveOpsNotification_ABTestStarted>(notificationPtr);
-                        var abTestInfo = Profiles.System.TestsInfo.FindAbTestInfo(notificationTyped.ABTestInfo);
+                        var abTestInfo = Profiles.System?.TestsInfo?.FindAbTestInfo(notificationTyped.ABTestInfo);
 #endif
-                        InvokeSubscribersSafely(Balancy.Callbacks.OnNewAbTestStarted, callback => callback(abTestInfo));
+                        if (abTestInfo != null)
+                            InvokeSubscribersSafely(Balancy.Callbacks.OnNewAbTestStarted, callback => callback(abTestInfo));
                         break;
                     }
                     case Notifications.NotificationType.OnABTestEnded: {
 #if UNITY_WEBGL && !UNITY_EDITOR
                         IntPtr abTestInfoPtr = LibraryMethods.General.balancyNotification_GetAbTestInfo(notificationId);
-                        var abTestInfo = Profiles.System.TestsInfo.FindAbTestInfo(abTestInfoPtr);
+                        var abTestInfo = Profiles.System?.TestsInfo?.FindAbTestInfo(abTestInfoPtr);
 #else
                         var notificationTyped = Marshal.PtrToStructure<Notifications.LiveOpsNotification_ABTestEnded>(notificationPtr);
-                        var abTestInfo = Profiles.System.TestsInfo.FindAbTestInfo(notificationTyped.ABTestInfo);
+                        var abTestInfo = Profiles.System?.TestsInfo?.FindAbTestInfo(notificationTyped.ABTestInfo);
 #endif
-                        InvokeSubscribersSafely(Balancy.Callbacks.OnAbTestEnded, callback => callback(abTestInfo));
+                        if (abTestInfo != null)
+                            InvokeSubscribersSafely(Balancy.Callbacks.OnAbTestEnded, callback => callback(abTestInfo));
                         break;
                     }
                     case Notifications.NotificationType.OnSegmentUpdated: {

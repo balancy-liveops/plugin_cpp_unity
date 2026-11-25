@@ -9,7 +9,9 @@ namespace Balancy.Data.SmartObjects
         private int _startTime;
         
         
+        /// <summary>The test model, or null when the assignment's test is unavailable in the loaded config.</summary>
         public Balancy.Models.SmartObjects.Analytics.ABTest Test => GetModelByUnnyId<Balancy.Models.SmartObjects.Analytics.ABTest>(_unnyIdTest);
+        /// <summary>The assigned variant model, or null when it is unavailable in the loaded config.</summary>
         public Balancy.Models.SmartObjects.Analytics.ABTestVariant Variant => GetModelByUnnyId<Balancy.Models.SmartObjects.Analytics.ABTestVariant>(_unnyIdVariant);
         public bool Finished
         {
