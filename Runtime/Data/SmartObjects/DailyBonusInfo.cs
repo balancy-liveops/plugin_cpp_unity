@@ -1,4 +1,5 @@
 
+using System;
 using Balancy.Models.SmartObjects;
 
 namespace Balancy.Data.SmartObjects
@@ -36,23 +37,24 @@ namespace Balancy.Data.SmartObjects
 		private void Update_dailyRewardCollected() { _dailyRewardCollected = GetIntParam("dailyRewardCollected"); }
 		private void Update_dailyRewardCollectTime() { _dailyRewardCollectTime = GetIntParam("dailyRewardCollectTime"); }
 
-		public Reward[] GetAllRewards() => DailyBonus?.Rewards;
-		
+		public Reward[] GetAllRewards() => DailyBonus?.Rewards ?? Array.Empty<Reward>();
+
 		public bool IsNextRewardBonus()
 		{
-			var allRewards = GetAllRewards();
-			return (GetNextRewardNumber() > allRewards.Length);
+			var bonus = DailyBonus;
+			return bonus != null && GetNextRewardNumber() > (bonus.Rewards?.Length ?? 0);
 		}
-		
+
 		public Reward GetNextReward()
 		{
-			if (IsNextRewardBonus())
-				return DailyBonus?.BonusReward;
-			
-			var allRewards = GetAllRewards();
-			return allRewards[GetNextRewardNumber() - 1];
+			var bonus = DailyBonus;
+			var next = GetNextRewardNumber();
+			if (bonus == null || next <= 0)
+				return null;
+			var rewards = bonus.Rewards ?? Array.Empty<Reward>();
+			return next <= rewards.Length ? rewards[next - 1] : bonus.BonusReward;
 		}
-		
+
 		public int GetNextRewardNumber() => DailyRewardCollected + 1;
 		
 		public Reward ClaimNextReward()
