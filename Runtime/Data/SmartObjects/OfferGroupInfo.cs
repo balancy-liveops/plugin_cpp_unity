@@ -22,6 +22,7 @@ namespace Balancy.Data.SmartObjects
 		private string _unnyIdGameOfferGroup;
 		private SmartList<Balancy.Data.SmartObjects.OfferGroupStoreItemPurchase> _purchasedItems;
 		
+		/// <summary>Returns null while the referenced model is unavailable in the loaded config.</summary>
 		public Balancy.Models.SmartObjects.GameOfferGroup GameOfferGroup => GetModelByUnnyId<Balancy.Models.SmartObjects.GameOfferGroup>(_unnyIdGameOfferGroup);
 		public SmartList<Balancy.Data.SmartObjects.OfferGroupStoreItemPurchase> PurchasedItems => _purchasedItems;
 

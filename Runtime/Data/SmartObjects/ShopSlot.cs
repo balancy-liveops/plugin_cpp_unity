@@ -3,6 +3,7 @@ namespace Balancy.Data.SmartObjects
     public class ShopSlot : Balancy.Data.BaseData 
     {
         private string _unnyIdSlot;
+        /// <summary>Returns null while the referenced model is unavailable in the loaded config.</summary>
         public Balancy.Models.LiveOps.Store.Slot Slot => GetModelByUnnyId<Balancy.Models.LiveOps.Store.Slot>(_unnyIdSlot);
         
         public string UnnyIdSlot => _unnyIdSlot;

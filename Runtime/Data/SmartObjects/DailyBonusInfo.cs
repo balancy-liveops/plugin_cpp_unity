@@ -9,6 +9,7 @@ namespace Balancy.Data.SmartObjects
 		private int _dailyRewardCollected;
 		private int _dailyRewardCollectTime;
         
+		/// <summary>Returns null while the referenced model is unavailable in the loaded config.</summary>
 		public Balancy.Models.LiveOps.DailyBonus DailyBonus => GetModelByUnnyId<Balancy.Models.LiveOps.DailyBonus>(_unnyIdDailyBonus);
 		
 		public int DailyRewardCollected

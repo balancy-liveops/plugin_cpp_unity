@@ -6,6 +6,7 @@ namespace Balancy.Data.SmartObjects
     public class ShopPage : Balancy.Data.BaseData 
     {
         private string _unnyIdPage;
+        /// <summary>Returns null while the referenced model is unavailable in the loaded config.</summary>
         public Balancy.Models.LiveOps.Store.Page Page => GetModelByUnnyId<Balancy.Models.LiveOps.Store.Page>(_unnyIdPage);
         
 		private SmartList<Balancy.Data.SmartObjects.ShopSlot> _activeSlots;
@@ -25,7 +26,7 @@ namespace Balancy.Data.SmartObjects
         {
             foreach (var shopSlot in ActiveSlots)
             {
-                if (shopSlot.Equals(pointer))
+                if (shopSlot?.Equals(pointer) == true)
                     return shopSlot;
             }
 
@@ -34,9 +35,12 @@ namespace Balancy.Data.SmartObjects
         
         public Data.SmartObjects.ShopSlot FindShopSlot(string slotId)
         {
+            if (Page == null || string.IsNullOrEmpty(slotId))
+                return null;
+
             foreach (var shopSlot in ActiveSlots)
             {
-                if (shopSlot.Slot.UnnyId == slotId)
+                if (shopSlot?.Slot?.UnnyId == slotId)
                     return shopSlot;
             }
 

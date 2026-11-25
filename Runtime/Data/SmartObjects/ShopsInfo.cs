@@ -6,7 +6,6 @@ namespace Balancy.Data.SmartObjects
     public class ShopsInfo : Balancy.Data.BaseData 
     {
         private string _unnyIdActiveShop;
-        private Balancy.Models.SmartObjects.GameStoreBase ActiveShop => GetModelByUnnyId<Balancy.Models.SmartObjects.GameStoreBase>(_unnyIdActiveShop);
         
 		private SmartList<Balancy.Data.SmartObjects.GameShop> _gameShops;
         public SmartList<Balancy.Data.SmartObjects.GameShop> GameShops => _gameShops;
@@ -17,8 +16,9 @@ namespace Balancy.Data.SmartObjects
             {
                 for (int i = 0; i < _gameShops.Count; i++)
                 {
-                    if (_gameShops[i].ShopUnnyId == _unnyIdActiveShop)
-                        return _gameShops[i];
+                    var shop = _gameShops[i];
+                    if (shop?.ShopUnnyId == _unnyIdActiveShop && shop?.Shop != null)
+                        return shop;
                 }
 
                 return null;
@@ -39,7 +39,7 @@ namespace Balancy.Data.SmartObjects
         {
             foreach (var shop in GameShops)
             {
-                var shopSlot = shop.FindShopSlot(pointer);
+                var shopSlot = shop?.FindShopSlot(pointer);
                 if (shopSlot != null)
                     return shopSlot;
             }
@@ -51,7 +51,7 @@ namespace Balancy.Data.SmartObjects
         {
             foreach (var shop in GameShops)
             {
-                var shopSlot = shop.FindShopSlot(slotId);
+                var shopSlot = shop?.FindShopSlot(slotId);
                 if (shopSlot != null)
                     return shopSlot;
             }

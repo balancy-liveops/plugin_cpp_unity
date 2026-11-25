@@ -1000,15 +1000,15 @@ namespace Balancy
                         }
 
                         var offerInfo = Profiles.System?.SmartInfo.FindOfferGroupInfo(commandInfo.instanceId);
-                        if (offerInfo?.GameOfferGroup?.StoreItems == null ||
-                            offerInfo.GameOfferGroup.StoreItems.Length <= commandInfo.index)
+                        var items = offerInfo?.GameOfferGroup?.StoreItems;
+                        if (items == null || commandInfo.index < 0 || items.Length <= commandInfo.index)
                         {
                             Debug.LogError("Store item index is invalid or not set for group offer: " +
                                            commandInfo.instanceId);
                             break;
                         }
 
-                        var storeItem = offerInfo?.GameOfferGroup?.StoreItems[commandInfo.index];
+                        var storeItem = items[commandInfo.index];
 
                         if (storeItem == null || !offerInfo.CanPurchase(storeItem))
                         {
@@ -1084,8 +1084,8 @@ namespace Balancy
                             {
                                 var offerInfo =
                                     Profiles.System?.SmartInfo.FindOfferGroupInfo(commandInfo.instanceId);
-                                if (offerInfo?.GameOfferGroup?.StoreItems == null ||
-                                    offerInfo.GameOfferGroup.StoreItems.Length <= commandInfo.index)
+                                var items = offerInfo?.GameOfferGroup?.StoreItems;
+                                if (items == null || commandInfo.index < 0 || items.Length <= commandInfo.index)
                                 {
                                     Debug.LogError(
                                         "Store item index is invalid or not set for group offer: " +
@@ -1093,7 +1093,7 @@ namespace Balancy
                                     break;
                                 }
 
-                                var storeItem = offerInfo?.GameOfferGroup?.StoreItems[commandInfo.index];
+                                var storeItem = items[commandInfo.index];
                                 Balancy.Actions.Purchasing.GetHardPurchaseInfoCallback()(
                                     storeItem?.Price?.Product?.ProductId, (info) =>
                                     {

@@ -6,6 +6,7 @@ namespace Balancy.Data.SmartObjects
         private bool _available;
         // private int[] _progress;
         
+        /// <summary>Returns null while the referenced model is unavailable in the loaded config.</summary>
         public Balancy.Models.LiveOps.BattlePass.RewardLine Reward => GetModelByUnnyId<Balancy.Models.LiveOps.BattlePass.RewardLine>(_unnyIdReward);
         public string RewardUnnyId => _unnyIdReward;
         

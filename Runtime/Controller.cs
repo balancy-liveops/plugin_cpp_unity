@@ -466,10 +466,10 @@ namespace Balancy
                     case Notifications.NotificationType.OnNewEventActivated: {
 #if UNITY_WEBGL && !UNITY_EDITOR
                         IntPtr eventInfoPtr = LibraryMethods.General.balancyNotification_GetEventInfo(notificationId);
-                        var eventInfo = Profiles.System.SmartInfo.FindEventInfo(eventInfoPtr);
+                        var eventInfo = Profiles.System?.SmartInfo?.FindEventInfo(eventInfoPtr);
 #else
                         var liveOpsNewEvent = Marshal.PtrToStructure<Notifications.LiveOpsNotification_OnNewEventActivated>(notificationPtr);
-                        var eventInfo = Profiles.System.SmartInfo.FindEventInfo(liveOpsNewEvent.EventInfo);
+                        var eventInfo = Profiles.System?.SmartInfo?.FindEventInfo(liveOpsNewEvent.EventInfo);
 #endif
                         if (eventInfo != null)
                             InvokeSubscribersSafely(Balancy.Callbacks.OnNewEventActivated, callback => callback(eventInfo));
@@ -502,10 +502,10 @@ namespace Balancy
                     case Notifications.NotificationType.OnNewOfferActivated: {
 #if UNITY_WEBGL && !UNITY_EDITOR
                         IntPtr offerInfoPtr = LibraryMethods.General.balancyNotification_GetOfferInfo(notificationId);
-                        var offerInfo = Profiles.System.SmartInfo.FindOfferInfo(offerInfoPtr);
+                        var offerInfo = Profiles.System?.SmartInfo?.FindOfferInfo(offerInfoPtr);
 #else
                         var notificationTyped = Marshal.PtrToStructure<Notifications.LiveOpsNotification_OnNewOfferActivated>(notificationPtr);
-                        var offerInfo = Profiles.System.SmartInfo.FindOfferInfo(notificationTyped.OfferInfo);
+                        var offerInfo = Profiles.System?.SmartInfo?.FindOfferInfo(notificationTyped.OfferInfo);
 #endif
                         if (offerInfo != null)
                             InvokeSubscribersSafely(Balancy.Callbacks.OnNewOfferActivated, callback => callback(offerInfo));
@@ -529,10 +529,10 @@ namespace Balancy
                     case Notifications.NotificationType.OnNewOfferGroupActivated: {
 #if UNITY_WEBGL && !UNITY_EDITOR
                         IntPtr offerGroupInfoPtr = LibraryMethods.General.balancyNotification_GetOfferGroupInfo(notificationId);
-                        var offerInfo = Profiles.System.SmartInfo.FindOfferGroupInfo(offerGroupInfoPtr);
+                        var offerInfo = Profiles.System?.SmartInfo?.FindOfferGroupInfo(offerGroupInfoPtr);
 #else
                         var notificationTyped = Marshal.PtrToStructure<Notifications.LiveOpsNotification_OnNewOfferGroupActivated>(notificationPtr);
-                        var offerInfo = Profiles.System.SmartInfo.FindOfferGroupInfo(notificationTyped.OfferInfo);
+                        var offerInfo = Profiles.System?.SmartInfo?.FindOfferGroupInfo(notificationTyped.OfferInfo);
 #endif
                         if (offerInfo != null)
                             InvokeSubscribersSafely(Balancy.Callbacks.OnNewOfferGroupActivated, callback => callback(offerInfo));
@@ -588,16 +588,17 @@ namespace Balancy
                     case Notifications.NotificationType.OnDailyBonusUpdated: {
 #if UNITY_WEBGL && !UNITY_EDITOR
                         IntPtr dailyBonusInfoPtr = LibraryMethods.General.balancyNotification_GetDailyBonusInfo(notificationId);
-                        var dailyInfo = Profiles.System.LiveOpsInfo.FindDailyBonusInfo(dailyBonusInfoPtr);
+                        var dailyInfo = Profiles.System?.LiveOpsInfo?.FindDailyBonusInfo(dailyBonusInfoPtr);
                         if (dailyInfo == null && dailyBonusInfoPtr != IntPtr.Zero)
                             dailyInfo = JsonBasedObject.CreateObject<DailyBonusInfo>(dailyBonusInfoPtr);
 #else
                         var notificationTyped = Marshal.PtrToStructure<Notifications.LiveOpsNotification_DailyBonusUpdated>(notificationPtr);
-                        var dailyInfo = Profiles.System.LiveOpsInfo.FindDailyBonusInfo(notificationTyped.DailyBonusInfo);
+                        var dailyInfo = Profiles.System?.LiveOpsInfo?.FindDailyBonusInfo(notificationTyped.DailyBonusInfo);
                         if (dailyInfo == null && notificationTyped.DailyBonusInfo != IntPtr.Zero)
                             dailyInfo = JsonBasedObject.CreateObject<DailyBonusInfo>(notificationTyped.DailyBonusInfo);
 #endif
-                        InvokeSubscribersSafely(Balancy.Callbacks.OnDailyBonusUpdated, callback => callback(dailyInfo));
+                        if (dailyInfo != null)
+                            InvokeSubscribersSafely(Balancy.Callbacks.OnDailyBonusUpdated, callback => callback(dailyInfo));
                         break;
                     }
                     case Notifications.NotificationType.OnShopUpdated: {
@@ -648,12 +649,12 @@ namespace Balancy
                     case Notifications.NotificationType.OnShopSlotWasPurchased: {
 #if UNITY_WEBGL && !UNITY_EDITOR
                         IntPtr shopSlotPtr = LibraryMethods.General.balancyNotification_GetShopSlot(notificationId);
-                        var offerInfo = Profiles.System.ShopsInfo.FindShopSlot(shopSlotPtr);
+                        var offerInfo = Profiles.System?.ShopsInfo?.FindShopSlot(shopSlotPtr);
                         if (offerInfo == null)
                             offerInfo = JsonBasedObject.CreateObject<Balancy.Data.SmartObjects.ShopSlot>(shopSlotPtr);
 #else
                         var notificationTyped = Marshal.PtrToStructure<Notifications.PurchaseNotification_ShopSlotWasPurchased>(notificationPtr);
-                        var offerInfo = Profiles.System.ShopsInfo.FindShopSlot(notificationTyped.ShopSlot);
+                        var offerInfo = Profiles.System?.ShopsInfo?.FindShopSlot(notificationTyped.ShopSlot);
                         if (offerInfo == null)
                             offerInfo = JsonBasedObject.CreateObject<Balancy.Data.SmartObjects.ShopSlot>(notificationTyped.ShopSlot);
 #endif
@@ -663,12 +664,12 @@ namespace Balancy
                     case Notifications.NotificationType.OnOfferWasPurchased: {
 #if UNITY_WEBGL && !UNITY_EDITOR
                         IntPtr offerInfoPtr = LibraryMethods.General.balancyNotification_GetOfferInfo(notificationId);
-                        var offerInfo = Profiles.System.SmartInfo.FindOfferInfo(offerInfoPtr);
+                        var offerInfo = Profiles.System?.SmartInfo?.FindOfferInfo(offerInfoPtr);
                         if (offerInfo == null)
                             offerInfo = JsonBasedObject.CreateObject<OfferInfo>(offerInfoPtr);
 #else
                         var notificationTyped = Marshal.PtrToStructure<Notifications.PurchaseNotification_OfferWasPurchased>(notificationPtr);
-                        var offerInfo = Profiles.System.SmartInfo.FindOfferInfo(notificationTyped.OfferInfo);
+                        var offerInfo = Profiles.System?.SmartInfo?.FindOfferInfo(notificationTyped.OfferInfo);
                         if (offerInfo == null)
                             offerInfo = JsonBasedObject.CreateObject<OfferInfo>(notificationTyped.OfferInfo);
 #endif
@@ -689,13 +690,13 @@ namespace Balancy
 #if UNITY_WEBGL && !UNITY_EDITOR
                         IntPtr offerGroupInfoPtr = LibraryMethods.General.balancyNotification_GetOfferGroupInfo(notificationId);
                         int storeItemIndex = LibraryMethods.General.balancyNotification_GetStoreItemIndexInGroupOffer(notificationId);
-                        var offerGroupInfo = Profiles.System.SmartInfo.FindOfferGroupInfo(offerGroupInfoPtr);
+                        var offerGroupInfo = Profiles.System?.SmartInfo?.FindOfferGroupInfo(offerGroupInfoPtr);
                         if (offerGroupInfo == null)
                             offerGroupInfo = JsonBasedObject.CreateObject<OfferGroupInfo>(offerGroupInfoPtr);
 #else
                         var notificationTyped = Marshal.PtrToStructure<Notifications.PurchaseNotification_OfferGroupWasPurchased>(notificationPtr);
                         int storeItemIndex = notificationTyped.StoreItemIndexInGroupOffer;
-                        var offerGroupInfo = Profiles.System.SmartInfo.FindOfferGroupInfo(notificationTyped.OfferGroupInfo);
+                        var offerGroupInfo = Profiles.System?.SmartInfo?.FindOfferGroupInfo(notificationTyped.OfferGroupInfo);
                         if (offerGroupInfo == null)
                             offerGroupInfo = JsonBasedObject.CreateObject<OfferGroupInfo>(notificationTyped.OfferGroupInfo);
 #endif

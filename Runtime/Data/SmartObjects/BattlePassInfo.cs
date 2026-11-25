@@ -10,6 +10,7 @@ namespace Balancy.Data.SmartObjects
         private bool _finished;
         private int _finishedTime;
         
+        /// <summary>Returns null while the referenced model is unavailable in the loaded config.</summary>
         public Balancy.Models.LiveOps.BattlePass.GameEvent GameEvent => GetModelByUnnyId<Balancy.Models.LiveOps.BattlePass.GameEvent>(_unnyIdGameEvent);
         public string GameEventUnnyId => _unnyIdGameEvent;
         
