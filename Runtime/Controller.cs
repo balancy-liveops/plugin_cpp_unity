@@ -384,6 +384,25 @@ namespace Balancy
             InvokeSubscribersSafely(Callbacks.OnLiveOpsAvailabilityChanged, callback => callback(info));
         }
 
+        private static void DispatchEventNotification(Notifications.NotificationType type, IntPtr eventInfoPtr)
+        {
+            // A queued notification may outlive the occurrence's profile.
+            if (eventInfoPtr == IntPtr.Zero) return;
+            if (type == Notifications.NotificationType.OnNewEventActivated)
+            {
+                var active = Profiles.System?.SmartInfo?.FindEventInfo(eventInfoPtr);
+                if (active != null)
+                    InvokeSubscribersSafely(Callbacks.OnNewEventActivated, callback => callback(active));
+                return;
+            }
+
+            var ended = JsonBasedObject.CreateObject<EventInfo>(eventInfoPtr);
+            if (ended == null) return;
+            var subscribers = type == Notifications.NotificationType.OnEventRemoved
+                ? Callbacks.OnEventRemoved : Callbacks.OnEventDeactivated;
+            InvokeSubscribersSafely(subscribers, callback => callback(ended));
+        }
+
         [AOT.MonoPInvokeCallback(typeof(Balancy.StatusUpdateCallback))]
         private static void OnStatusUpdate(IntPtr notificationPtr)
         {
@@ -486,40 +505,15 @@ namespace Balancy
                         DispatchAvailabilityChanged(kind, modelId, instanceId, change);
                         break;
                     }
-                    case Notifications.NotificationType.OnNewEventActivated: {
-#if UNITY_WEBGL && !UNITY_EDITOR
-                        IntPtr eventInfoPtr = LibraryMethods.General.balancyNotification_GetEventInfo(notificationId);
-                        var eventInfo = Profiles.System?.SmartInfo?.FindEventInfo(eventInfoPtr);
-#else
-                        var liveOpsNewEvent = Marshal.PtrToStructure<Notifications.LiveOpsNotification_OnNewEventActivated>(notificationPtr);
-                        var eventInfo = Profiles.System?.SmartInfo?.FindEventInfo(liveOpsNewEvent.EventInfo);
-#endif
-                        if (eventInfo != null)
-                            InvokeSubscribersSafely(Balancy.Callbacks.OnNewEventActivated, callback => callback(eventInfo));
-                        break;
-                    }
-                    case Notifications.NotificationType.OnEventDeactivated: {
-#if UNITY_WEBGL && !UNITY_EDITOR
-                        IntPtr eventInfoPtr = LibraryMethods.General.balancyNotification_GetEventInfo(notificationId);
-                        var eventInfo = JsonBasedObject.CreateObject<EventInfo>(eventInfoPtr);
-#else
-                        var liveOpsEvent = Marshal.PtrToStructure<Notifications.LiveOpsNotification_OnEventDeactivated>(notificationPtr);
-                        var eventInfo = JsonBasedObject.CreateObject<EventInfo>(liveOpsEvent.EventInfo);
-#endif
-                        if (eventInfo != null)
-                            InvokeSubscribersSafely(Balancy.Callbacks.OnEventDeactivated, callback => callback(eventInfo));
-                        break;
-                    }
+                    case Notifications.NotificationType.OnNewEventActivated:
+                    case Notifications.NotificationType.OnEventDeactivated:
                     case Notifications.NotificationType.OnEventRemoved: {
 #if UNITY_WEBGL && !UNITY_EDITOR
-                        IntPtr eventInfoPtr = LibraryMethods.General.balancyNotification_GetEventInfo(notificationId);
-                        var eventInfo = JsonBasedObject.CreateObject<EventInfo>(eventInfoPtr);
+                        var eventInfoPtr = LibraryMethods.General.balancyNotification_GetEventInfo(notificationId);
 #else
-                        var liveOpsEvent = Marshal.PtrToStructure<Notifications.LiveOpsNotification_OnEventRemoved>(notificationPtr);
-                        var eventInfo = JsonBasedObject.CreateObject<EventInfo>(liveOpsEvent.EventInfo);
+                        var eventInfoPtr = LibraryMethods.General.balancyNotificationPtr_GetEventInfo(notificationPtr);
 #endif
-                        if (eventInfo != null)
-                            InvokeSubscribersSafely(Balancy.Callbacks.OnEventRemoved, callback => callback(eventInfo));
+                        DispatchEventNotification(notificationType, eventInfoPtr);
                         break;
                     }
                     case Notifications.NotificationType.OnNewOfferActivated: {

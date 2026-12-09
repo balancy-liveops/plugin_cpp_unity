@@ -63,6 +63,8 @@ When a configuration update hides an existing event, offer, offer group or A/B a
 
 If your UI used `OnEventRemoved` or offer deactivation callbacks to detect missing configuration, move that handling to the availability callback. Activation, deactivation, removal and A/B start/end callbacks describe gameplay transitions. Cleanup of expired hidden records is silent. The built-in UI refreshes its icons from the public lists and closes a view whose owner becomes unavailable. Restoring content lets the player open its view again.
 
+The SDK starts the seven-day retention period when an online synchronization confirms the absence for the same player, CMS branch and environment. Offline launches can hide and restore content. Pending economic state and ambiguous ownership links can extend retention. On a shared account, older SDK binaries can still create an occurrence while the original is hidden on another device. Roll out the new SDK to devices sharing a profile before relying on continuity across devices.
+
 ## Documentation
 
 For detailed documentation and guides, visit:

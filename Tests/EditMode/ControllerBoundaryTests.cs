@@ -164,6 +164,21 @@ namespace Balancy.Tests
             Assert.That(Callbacks.OnLiveOpsAvailabilityChanged, Is.Null);
         }
 
+        [TestCase("OnNewEventActivated")]
+        [TestCase("OnEventDeactivated")]
+        [TestCase("OnEventRemoved")]
+        public void ExpiredEventNotificationSkipsAllEventSubscribers(string type)
+        {
+            int calls = 0;
+            Callbacks.OnNewEventActivated += _ => calls++;
+            Callbacks.OnEventDeactivated += _ => calls++;
+            Callbacks.OnEventRemoved += _ => calls++;
+            var dispatch = typeof(Controller).GetMethod("DispatchEventNotification", BindingFlags.Static | BindingFlags.NonPublic);
+            var notificationType = Enum.Parse(dispatch.GetParameters()[0].ParameterType, type);
+            dispatch.Invoke(null, new object[] { notificationType, IntPtr.Zero });
+            Assert.That(calls, Is.Zero);
+        }
+
         [Test]
         public void UnknownNotificationIsReportedWithoutThrowing()
         {

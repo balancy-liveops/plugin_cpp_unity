@@ -165,6 +165,9 @@ namespace Balancy
             public static extern IntPtr balancyNotificationPtr_GetShopUnnyId(IntPtr notificationPtr);
 
             [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
+            public static extern IntPtr balancyNotificationPtr_GetEventInfo(IntPtr notificationPtr);
+
+            [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
             public static extern int balancyNotificationPtr_GetContentKind(IntPtr notificationPtr);
 
             [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
