@@ -40,6 +40,27 @@ namespace Balancy
             AnotherSessionConflict = 1,
         }
 
+        public enum LiveOpsContentKind { Event = 0, Offer = 1, OfferGroup = 2, ABTest = 3 }
+        public enum ContentAvailabilityChange { Unavailable = 0, Restored = 1 }
+
+        public readonly struct LiveOpsAvailabilityChangedInfo
+        {
+            public readonly LiveOpsContentKind ContentKind;
+            public readonly string ModelId;
+            /// <summary>Null for content without an instance ID, such as an A/B assignment.</summary>
+            public readonly string InstanceId;
+            public readonly ContentAvailabilityChange Change;
+
+            public LiveOpsAvailabilityChangedInfo(LiveOpsContentKind contentKind, string modelId,
+                string instanceId, ContentAvailabilityChange change)
+            {
+                ContentKind = contentKind;
+                ModelId = modelId;
+                InstanceId = string.IsNullOrEmpty(instanceId) ? null : instanceId;
+                Change = change;
+            }
+        }
+
         public delegate void OnDataUpdatedDelegate(DataUpdatedStatus status);
         public delegate void OnErrorDelegate(ErrorStatus status);
         public delegate void OnEventInfoDelegate(EventInfo eventInfo);
@@ -92,6 +113,8 @@ namespace Balancy
         public static OnErrorDelegate OnAuthFailed = null;
         public static OnErrorDelegate OnCloudProfileFailedToLoad = null;
         public static OnErrorDelegate OnConfigFailedToLoad = null;
+        /// <summary>Raised when the loaded configuration hides or restores existing LiveOps content.</summary>
+        public static Action<LiveOpsAvailabilityChangedInfo> OnLiveOpsAvailabilityChanged;
         public static OnEventInfoDelegate OnNewEventActivated = null;
         public static OnEventInfoDelegate OnEventDeactivated = null;
         public static OnEventInfoDelegate OnEventRemoved = null;
@@ -248,6 +271,7 @@ namespace Balancy
             OnAuthFailed = null;
             OnCloudProfileFailedToLoad = null;
             OnConfigFailedToLoad = null;
+            OnLiveOpsAvailabilityChanged = null;
             OnNewEventActivated = null;
             OnEventDeactivated = null;
             OnEventRemoved = null;

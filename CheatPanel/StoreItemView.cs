@@ -24,7 +24,7 @@ namespace Balancy.Cheats
             title.text = storeItem.Name.Value;
             storeItem.Sprite?.LoadSprite(sprite =>
             {
-                imgIcon.sprite = sprite;
+                if (imgIcon != null) imgIcon.sprite = sprite;
             });
             ApplyPrice();
             

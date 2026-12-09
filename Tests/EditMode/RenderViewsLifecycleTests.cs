@@ -1,5 +1,8 @@
 using System;
+using System.Collections;
 using System.Linq;
+using EventInfo = Balancy.Data.SmartObjects.EventInfo;
+using Balancy.Models;
 using System.Reflection;
 using Balancy.WebView;
 using NUnit.Framework;
@@ -15,7 +18,25 @@ namespace Balancy.Tests
         private static readonly FieldInfo MessageHandler = ManagerType
             .GetField("_onMessageReceived", BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public);
         private static readonly FieldInfo LastOwner = ManagerType
-            .GetField("m_LastOpenedOwnerPtr", BindingFlags.Static | BindingFlags.NonPublic);
+            .GetField("_lastOpenedOwner", BindingFlags.Static | BindingFlags.NonPublic);
+        private static IDictionary CachedOwners => (IDictionary)ManagerType
+            .GetField("ViewOwners", BindingFlags.Static | BindingFlags.NonPublic).GetValue(null);
+
+        private static object BindOwner(JsonBasedObject owner) =>
+            Activator.CreateInstance(LastOwner.FieldType, new object[] { owner });
+
+        private static EventInfo EventOwner(int address, string modelId = "event", string instanceId = "instance")
+        {
+            var owner = new EventInfo();
+            const BindingFlags field = BindingFlags.Instance | BindingFlags.NonPublic;
+            typeof(EventInfo).GetField("_instanceId", field).SetValue(owner, instanceId);
+            typeof(EventInfo).GetField("_unnyIdGameEvent", field).SetValue(owner, modelId);
+            typeof(JsonBasedObject).GetField("_pointer", field).SetValue(owner, new IntPtr(address));
+            return owner;
+        }
+
+        private static IntPtr BoundPointer(object owner) => (IntPtr)LastOwner.FieldType.GetField("Pointer").GetValue(owner);
+
         private static readonly MethodInfo CleanUpManagedState = ManagerType
             .GetMethod("CleanUpManagedState", BindingFlags.Static | BindingFlags.NonPublic);
         private static readonly MethodInfo OnMessageReceived = ManagerType
@@ -140,10 +161,10 @@ namespace Balancy.Tests
             typeof(BalancyWebView).GetField("_isWebViewOpen", BindingFlags.Instance | BindingFlags.NonPublic)
                 .SetValue(_webView, true);
             WebViewField.SetValue(null, _webView);
-            LastOwner.SetValue(null, new IntPtr(901));
+            LastOwner.SetValue(null, BindOwner(EventOwner(901)));
             MessageHandler.SetValue(null, new Func<string, bool>(_ => true));
             var owners = (System.Collections.IDictionary)ManagerType.GetField("ViewOwners", BindingFlags.Static | BindingFlags.NonPublic).GetValue(null);
-            owners.Add("retired", new IntPtr(901));
+            owners.Add("retired", LastOwner.GetValue(null));
             foreach (var name in new[] { "_prepareRequested", "_dataAvailable", "_scriptsLoaded" })
                 ManagerType.GetField(name, BindingFlags.Static | BindingFlags.NonPublic).SetValue(null, true);
             ManagerType.GetField("_pendingPrepared", BindingFlags.Static | BindingFlags.NonPublic).SetValue(null, new Action(() => { }));
@@ -159,7 +180,7 @@ namespace Balancy.Tests
             Assert.That(_webView.IsWebViewOpen(), Is.False);
             Assert.That(WebViewField.GetValue(null), Is.Null);
             Assert.That(MessageHandler.GetValue(null), Is.Null);
-            Assert.That((IntPtr)LastOwner.GetValue(null), Is.EqualTo(IntPtr.Zero));
+            Assert.That(BoundPointer(LastOwner.GetValue(null)), Is.EqualTo(IntPtr.Zero));
             Assert.That(owners.Count, Is.Zero);
             Assert.That((int)epoch.GetValue(null), Is.EqualTo(oldEpoch + 1));
             foreach (var name in new[] { "_prepareRequested", "_dataAvailable", "_scriptsLoaded" })
@@ -218,24 +239,62 @@ namespace Balancy.Tests
         [Test]
         public void RemovedEventInvalidatesEveryCachedOwnerButUnrelatedEventDoesNot()
         {
-            var info = new Balancy.Data.SmartObjects.EventInfo();
-            var pointer = typeof(Balancy.Models.JsonBasedObject).GetField("_pointer",
-                BindingFlags.Instance | BindingFlags.NonPublic);
-            pointer.SetValue(info, new IntPtr(123));
-            var owners = (System.Collections.Generic.Dictionary<string, IntPtr>)ManagerType
-                .GetField("ViewOwners", BindingFlags.Static | BindingFlags.NonPublic).GetValue(null);
-            owners["old"] = new IntPtr(123);
-            owners["another"] = new IntPtr(456);
-            LastOwner.SetValue(null, new IntPtr(456));
+            var info = EventOwner(123);
+            var owners = CachedOwners;
+            owners["old"] = BindOwner(info);
+            owners["another"] = BindOwner(EventOwner(456));
+            LastOwner.SetValue(null, owners["another"]);
             var removed = ManagerType.GetMethod("HandleEventRemoved", BindingFlags.Static | BindingFlags.NonPublic);
             removed.Invoke(null, new object[] { info });
-            Assert.That(owners["old"], Is.EqualTo(IntPtr.Zero));
-            Assert.That(owners["another"], Is.EqualTo(new IntPtr(456)));
-            Assert.That(LastOwner.GetValue(null), Is.EqualTo(new IntPtr(456)));
-            LastOwner.SetValue(null, new IntPtr(123));
+            Assert.That(BoundPointer(owners["old"]), Is.EqualTo(IntPtr.Zero));
+            Assert.That(BoundPointer(owners["another"]), Is.EqualTo(new IntPtr(456)));
+            Assert.That(BoundPointer(LastOwner.GetValue(null)), Is.EqualTo(new IntPtr(456)));
+            LastOwner.SetValue(null, BindOwner(info));
             removed.Invoke(null, new object[] { info });
-            Assert.That(LastOwner.GetValue(null), Is.EqualTo(IntPtr.Zero));
-            pointer.SetValue(info, IntPtr.Zero);
+            Assert.That(BoundPointer(LastOwner.GetValue(null)), Is.EqualTo(IntPtr.Zero));
+        }
+
+        [Test]
+        public void UnavailableClosesTheMatchingViewAfterWrapperInvalidationAndRestoredDoesNotReopenIt()
+        {
+            var owner = EventOwner(123, "model", "first");
+            CachedOwners["first"] = BindOwner(owner);
+            CachedOwners["second"] = BindOwner(EventOwner(456, "model", "second"));
+            LastOwner.SetValue(null, CachedOwners["first"]);
+            owner.SetData(IntPtr.Zero);
+            WebViewField.SetValue(null, _webView);
+            var open = typeof(BalancyWebView).GetField("_isWebViewOpen", BindingFlags.Instance | BindingFlags.NonPublic);
+            open.SetValue(_webView, true);
+            ManagerType.GetMethod("PrepareCallbacks", BindingFlags.Static | BindingFlags.NonPublic).Invoke(null, null);
+            int closes = 0;
+            _webView.OnClosed += () => closes++;
+            void Notify(Callbacks.LiveOpsContentKind kind, string instance, Callbacks.ContentAvailabilityChange change)
+            {
+                Callbacks.OnLiveOpsAvailabilityChanged(new Callbacks.LiveOpsAvailabilityChangedInfo(kind, "model", instance, change));
+            }
+
+            Notify(Callbacks.LiveOpsContentKind.Offer, "first", Callbacks.ContentAvailabilityChange.Unavailable);
+            Notify(Callbacks.LiveOpsContentKind.Event, "other", Callbacks.ContentAvailabilityChange.Unavailable);
+            Notify(Callbacks.LiveOpsContentKind.Event, "first", Callbacks.ContentAvailabilityChange.Restored);
+            Assert.That(closes, Is.Zero);
+            Notify(Callbacks.LiveOpsContentKind.Event, "first", Callbacks.ContentAvailabilityChange.Unavailable);
+            Assert.That(closes, Is.EqualTo(1));
+            Assert.That(CachedOwners.Contains("first"), Is.False);
+            Assert.That(CachedOwners.Contains("second"), Is.True);
+            Notify(Callbacks.LiveOpsContentKind.Event, "first", Callbacks.ContentAvailabilityChange.Restored);
+            Assert.That(_webView.IsWebViewOpen(), Is.False);
+            Assert.That(BoundPointer(LastOwner.GetValue(null)), Is.EqualTo(IntPtr.Zero));
+        }
+
+        [Test]
+        public void DelayedLocalOpenAndDirectUrlRejectRetiredContentOwner()
+        {
+            var owner = EventOwner(0);
+            ViewOpenError? local = null, remote = null;
+            RenderViewsManager.OpenLocalView("cached.html", owner, null, error => local = error);
+            Assert.That(RenderViewsManager.OpenView("https://example.invalid", owner, error => remote = error), Is.False);
+            Assert.That(local, Is.EqualTo(ViewOpenError.ViewNotFound));
+            Assert.That(remote, Is.EqualTo(ViewOpenError.ViewNotFound));
         }
 
         [Test]
@@ -328,13 +387,13 @@ namespace Balancy.Tests
             _webView.OnClosed += () => externalCloseCalls++;
             WebViewField.SetValue(null, _webView);
             MessageHandler.SetValue(null, new Func<string, bool>(_ => true));
-            LastOwner.SetValue(null, new IntPtr(901));
+            LastOwner.SetValue(null, BindOwner(EventOwner(901)));
 
             CleanUpManagedState.Invoke(null, null);
 
             Assert.That(WebViewField.GetValue(null), Is.Null);
             Assert.That(MessageHandler.GetValue(null), Is.Null);
-            Assert.That((IntPtr)LastOwner.GetValue(null), Is.EqualTo(IntPtr.Zero));
+            Assert.That(BoundPointer(LastOwner.GetValue(null)), Is.EqualTo(IntPtr.Zero));
             Assert.That(_webView.OnMessage.GetInvocationList().Contains((Delegate)sdkMessage), Is.False);
             _webView.OnMessage("message");
             InvokeEventBackingField(_webView, "OnLoadCompleted", true);

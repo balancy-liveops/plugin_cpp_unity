@@ -1,6 +1,10 @@
 using System;
 using System.Collections;
 using System.Reflection;
+using System.Collections.Generic;
+using Balancy.Data;
+using Balancy.Data.SmartObjects;
+using EventInfo = Balancy.Data.SmartObjects.EventInfo;
 using Balancy.Models;
 using Balancy.Models.SmartObjects;
 using Balancy.UI;
@@ -88,6 +92,59 @@ namespace Balancy.Tests
             Assert.That(next.gameObject.activeSelf, Is.True);
             yield return null;
             Assert.That(content.childCount, Is.EqualTo(1));
+        }
+
+        [UnityTest]
+        public IEnumerator AvailabilityRefreshHidesAndRestoresAnIconFromThePublicList()
+        {
+            var profile = new UnnyProfile();
+            var smart = new SmartInfo();
+            var events = new SmartList<EventInfo>();
+            var row = new EventInfo();
+            Set(row, "_instanceId", "instance");
+            Set(row, "_unnyIdGameEvent", "section-event");
+            var list = (List<EventInfo>)Get(events, "_list");
+            Set(smart, "_gameEvents", events);
+            Set(smart, "_gameOffers", new SmartList<OfferInfo>());
+            Set(smart, "_gameOfferGroups", new SmartList<OfferGroupInfo>());
+            Set(profile, "_smartInfo", smart);
+
+            const BindingFlags flags = BindingFlags.Static | BindingFlags.NonPublic;
+            var profiles = (IDictionary)typeof(Profiles).GetField("_cachedProfiles", flags).GetValue(null);
+            var models = (IDictionary)typeof(CMS).GetField("AllModels", flags).GetValue(null);
+            var sdkReady = typeof(Controller).GetField("_isReadyToUse", flags);
+            var cmsReady = typeof(CMS).GetField("IsReadyToUse", flags);
+            var oldProfile = profiles["UnnyProfile"];
+            var oldModel = models["section-event"];
+            var oldSdkReady = sdkReady.GetValue(null);
+            var oldCmsReady = cmsReady.GetValue(null);
+            try
+            {
+                profiles["UnnyProfile"] = profile;
+                models["section-event"] = new GameEvent();
+                sdkReady.SetValue(null, true);
+                cmsReady.SetValue(null, true);
+                var old = Add("instance");
+                void Notify(Callbacks.ContentAvailabilityChange change) =>
+                    Callbacks.OnLiveOpsAvailabilityChanged(new Callbacks.LiveOpsAvailabilityChangedInfo(
+                        Callbacks.LiveOpsContentKind.Event, "section-event", "instance", change));
+                Notify(Callbacks.ContentAvailabilityChange.Unavailable);
+                yield return null;
+                Assert.That(content.GetComponentsInChildren<Element>(), Is.Empty);
+
+                list.Add(row);
+                Notify(Callbacks.ContentAvailabilityChange.Restored);
+                yield return null;
+                Assert.That(content.GetComponentsInChildren<Element>().Length, Is.EqualTo(1));
+                Assert.That(old == null || !old.gameObject.activeSelf, Is.True);
+            }
+            finally
+            {
+                sdkReady.SetValue(null, oldSdkReady);
+                cmsReady.SetValue(null, oldCmsReady);
+                if (oldProfile == null) profiles.Remove("UnnyProfile"); else profiles["UnnyProfile"] = oldProfile;
+                if (oldModel == null) models.Remove("section-event"); else models["section-event"] = oldModel;
+            }
         }
 
         [UnityTest]

@@ -107,6 +107,7 @@ namespace Balancy
             Balancy.Callbacks.OnOfferDeactivated -= HandleOfferDeactivated;
             Balancy.Callbacks.OnOfferGroupDeactivated -= HandleOfferGroupDeactivated;
             Balancy.Callbacks.OnEventRemoved -= HandleEventRemoved;
+            Balancy.Callbacks.OnLiveOpsAvailabilityChanged -= HandleAvailabilityChanged;
             Balancy.Callbacks.OnLocalizationChanged -= HandleLocalizationChanged;
             Balancy.Callbacks.OnDataUpdated -= HandleContentUpdated;
 
@@ -134,7 +135,7 @@ namespace Balancy
                 ++_ownerEpoch;
                 ViewOwners.Clear();
                 _onMessageReceived = null;
-                m_LastOpenedOwnerPtr = IntPtr.Zero;
+                _lastOpenedOwner = default;
                 _webView = null;
             }
         }
@@ -187,9 +188,52 @@ namespace Balancy
             }
         }
 
-        private static IntPtr m_LastOpenedOwnerPtr = IntPtr.Zero;
+        // A notification can arrive after the row has left the public list and its wrapper has been invalidated.
+        private readonly struct ViewOwner
+        {
+            public readonly IntPtr Pointer;
+            private readonly Callbacks.LiveOpsContentKind? _kind;
+            private readonly string _modelId;
+            private readonly string _instanceId;
+
+            public ViewOwner(JsonBasedObject owner)
+            {
+                Pointer = owner?.GetRawPointer() ?? IntPtr.Zero;
+                _kind = null;
+                _modelId = null;
+                _instanceId = null;
+                switch (owner)
+                {
+                    case EventInfo e:
+                        _kind = Callbacks.LiveOpsContentKind.Event;
+                        _modelId = e.GameEventUnnyId;
+                        _instanceId = e.InstanceId;
+                        break;
+                    case OfferInfo o:
+                        _kind = Callbacks.LiveOpsContentKind.Offer;
+                        _modelId = o.GameOfferUnnyId;
+                        _instanceId = o.InstanceId;
+                        break;
+                    case OfferGroupInfo g:
+                        _kind = Callbacks.LiveOpsContentKind.OfferGroup;
+                        _modelId = g.GameOfferGroupUnnyId;
+                        _instanceId = g.InstanceId;
+                        break;
+                    case AbTestInfo t:
+                        _kind = Callbacks.LiveOpsContentKind.ABTest;
+                        _modelId = t.TestUnnyId;
+                        break;
+                }
+            }
+
+            public bool Matches(Callbacks.LiveOpsAvailabilityChangedInfo info) =>
+                _kind == info.ContentKind && _modelId == info.ModelId &&
+                (info.InstanceId == null || _instanceId == info.InstanceId);
+        }
+
+        private static ViewOwner _lastOpenedOwner;
         private static int _ownerEpoch;
-        private static readonly Dictionary<string, IntPtr> ViewOwners = new Dictionary<string, IntPtr>();
+        private static readonly Dictionary<string, ViewOwner> ViewOwners = new Dictionary<string, ViewOwner>();
         private static void HandleViewReleased(string id) => ViewOwners.Remove(id);
         private static void HandleLocalizationChanged(string code) => _webView?.InvalidateCache(true);
         internal static void HandleContentUpdated(Callbacks.DataUpdatedStatus status)
@@ -296,21 +340,39 @@ namespace Balancy
             Balancy.Callbacks.OnOfferGroupDeactivated += HandleOfferGroupDeactivated;
             
             Balancy.Callbacks.OnEventRemoved -= HandleEventRemoved;
+            Balancy.Callbacks.OnLiveOpsAvailabilityChanged -= HandleAvailabilityChanged;
             Balancy.Callbacks.OnEventRemoved += HandleEventRemoved;
+            Balancy.Callbacks.OnLiveOpsAvailabilityChanged += HandleAvailabilityChanged;
             Balancy.Callbacks.OnLocalizationChanged -= HandleLocalizationChanged;
             Balancy.Callbacks.OnLocalizationChanged += HandleLocalizationChanged;
             Balancy.Callbacks.OnDataUpdated -= HandleContentUpdated;
             // Controller invokes HandleContentUpdated before public subscribers.
         }
 
+        private static void HandleAvailabilityChanged(Callbacks.LiveOpsAvailabilityChangedInfo info)
+        {
+            if (info.Change != Callbacks.ContentAvailabilityChange.Unavailable) return;
+
+            foreach (var id in new List<string>(ViewOwners.Keys))
+                if (ViewOwners[id].Matches(info)) ViewOwners.Remove(id);
+
+            if (!_lastOpenedOwner.Matches(info)) return;
+            _lastOpenedOwner = default;
+            ++_ownerEpoch;
+            if (_webView != null) CloseView();
+        }
+
+        private static bool IsUnavailableOwner(JsonBasedObject owner) =>
+            (owner is EventInfo || owner is OfferInfoBase || owner is AbTestInfo) && !owner.IsValid;
+
         private static void HandleEventRemoved(EventInfo eventInfo)
         {
             var pointer = eventInfo.GetRawPointer();
             if (pointer == IntPtr.Zero) return;
             foreach (var id in new List<string>(ViewOwners.Keys))
-                if (ViewOwners[id] == pointer) ViewOwners[id] = IntPtr.Zero;
-            if (m_LastOpenedOwnerPtr != pointer) return;
-            m_LastOpenedOwnerPtr = IntPtr.Zero;
+                if (ViewOwners[id].Pointer == pointer) ViewOwners[id] = default;
+            if (_lastOpenedOwner.Pointer != pointer) return;
+            _lastOpenedOwner = default;
             // Let stopEventManually's successful response reach JS before disposing the view.
             if (_webView != null)
                 _webView.StartCoroutine(CloseRemovedEventView(_webView, _ownerEpoch));
@@ -319,7 +381,7 @@ namespace Balancy
         private static System.Collections.IEnumerator CloseRemovedEventView(BalancyWebView view, int epoch)
         {
             yield return null;
-            if (_webView == view && _ownerEpoch == epoch && m_LastOpenedOwnerPtr == IntPtr.Zero)
+            if (_webView == view && _ownerEpoch == epoch && _lastOpenedOwner.Pointer == IntPtr.Zero)
                 CloseView();
         }
 
@@ -335,10 +397,10 @@ namespace Balancy
 
         private static void CheckForClosing(JsonBasedObject deactivatedOwner)
         {
-            if (m_LastOpenedOwnerPtr != IntPtr.Zero &&
-                m_LastOpenedOwnerPtr == deactivatedOwner.GetRawPointer())
+            if (_lastOpenedOwner.Pointer != IntPtr.Zero &&
+                _lastOpenedOwner.Pointer == deactivatedOwner.GetRawPointer())
             {
-                m_LastOpenedOwnerPtr = IntPtr.Zero;
+                _lastOpenedOwner = default;
                 CloseView();
             }
         }
@@ -351,14 +413,14 @@ namespace Balancy
             // Profile was recreated — all smart object pointers (offers, events, etc.)
             // are now invalid. Close the view (it may be showing stale data) and null
             // the cached owner pointer so we don't send a dangling pointer to C++.
-            m_LastOpenedOwnerPtr = IntPtr.Zero;
+            _lastOpenedOwner = default;
             CloseView();
         }
         
         private static void HandleWebViewClosed()
         {
             ++_ownerEpoch;
-            m_LastOpenedOwnerPtr = IntPtr.Zero;
+            _lastOpenedOwner = default;
         }
 
         private static void HandleLoadCompleted(bool obj)
@@ -535,6 +597,13 @@ namespace Balancy
 
         public static void OpenLocalView(string filePath, JsonBasedObject owner, Action onShown = null, Action<ViewOpenError> onFailed = null)
         {
+            // A local file may have finished downloading after its owner disappeared.
+            if (IsUnavailableOwner(owner))
+            {
+                onFailed?.Invoke(ViewOpenError.ViewNotFound);
+                return;
+            }
+
             var openStarted = BalancyWebView.PerformanceNow();
             if (string.IsNullOrEmpty(filePath))
             {
@@ -585,8 +654,8 @@ namespace Balancy
                         error => onFailed?.Invoke(ViewOpenError.LoadFailed), baseUrl))
                     {
                         ++_ownerEpoch;
-                        m_LastOpenedOwnerPtr = owner?.GetRawPointer() ?? IntPtr.Zero;
-                        ViewOwners[_webView.CurrentViewId] = m_LastOpenedOwnerPtr;
+                        _lastOpenedOwner = new ViewOwner(owner);
+                        ViewOwners[_webView.CurrentViewId] = _lastOpenedOwner;
                         BalancyWebView.PerformanceLog("openLocalAccepted", openStarted, _webView.CurrentViewId, "file=" + Path.GetFileName(filePath));
                     }
                 }
@@ -646,7 +715,7 @@ namespace Balancy
             }
 
             ++_ownerEpoch;
-            m_LastOpenedOwnerPtr = owner?.GetRawPointer() ?? IntPtr.Zero;
+            _lastOpenedOwner = new ViewOwner(owner);
             string ownerJson = owner?.ToJsonString(DEFAULT_OWNER_DEPTH, false) ?? "";
 
             // Parse manifest
@@ -708,6 +777,12 @@ namespace Balancy
         // onShown runs once the view is visible: for a page opened hidden, at its reveal.
         private static bool OpenView(string url, JsonBasedObject owner, Action<ViewOpenError> onFailed, bool revealWhenReady, Action onShown)
         {
+            if (IsUnavailableOwner(owner))
+            {
+                onFailed?.Invoke(ViewOpenError.ViewNotFound);
+                return false;
+            }
+
             if (string.IsNullOrEmpty(url))
             {
                 Debug.LogError("URL is null or empty");
@@ -734,7 +809,7 @@ namespace Balancy
             var urlToLoad = url;// + "?timestamp=" + Guid.NewGuid().ToString();
 
             ++_ownerEpoch;
-            m_LastOpenedOwnerPtr = owner?.GetRawPointer() ?? IntPtr.Zero;
+            _lastOpenedOwner = new ViewOwner(owner);
             // Guard against a null owner (e.g. opening a standalone view): a null ownerJson gets
             // marshalled to the native OpenWebView as a null char* and crashes (SIGSEGV). The
             // persistent branch already does this; classic mode was missing it.
@@ -1297,7 +1372,7 @@ namespace Balancy
             {
                 var requests = ParseBridgeRequests(requestData);
                 string viewId = requests.Length > 0 ? requests[0].viewId : null;
-                IntPtr owner = m_LastOpenedOwnerPtr;
+                var owner = _lastOpenedOwner;
                 if (!string.IsNullOrEmpty(viewId) && !ViewOwners.TryGetValue(viewId, out owner))
                 {
                     CoreResponseCallback(RequestError(requestData, "View is no longer active")); return;
@@ -1305,7 +1380,7 @@ namespace Balancy
                 foreach (var item in requests)
                     if (item.viewId != viewId) { CoreResponseCallback(RequestError(requestData, "Mixed view contexts")); return; }
                 // Null owner is valid for explicit-context APIs, localization and resources.
-                LibraryMethods.General.balancyWebViewRequest(owner, requestData, CoreResponseCallback);
+                LibraryMethods.General.balancyWebViewRequest(owner.Pointer, requestData, CoreResponseCallback);
             }
             catch (Exception error) { CoreResponseCallback(RequestError(requestData, error.Message)); }
         }

@@ -55,6 +55,14 @@ The CheatPanel allows you to:
 
 **Note:** The CheatPanel utilizes TextMeshPro, which will be installed automatically as a dependency.
 
+## Release notes
+
+### LiveOps configuration availability
+
+When a configuration update hides an existing event, offer, offer group or A/B assignment, its row leaves the public profile list. If the configuration returns while the row is retained, the SDK restores it with its saved progress. Populate custom UI from the public profile lists in `Balancy.Callbacks.OnDataUpdated` and subscribe to `Balancy.Callbacks.OnLiveOpsAvailabilityChanged` for availability transitions. The notification includes `ContentKind`, `ModelId`, `InstanceId` (when available) and `Change` (`Unavailable` or `Restored`).
+
+If your UI used `OnEventRemoved` or offer deactivation callbacks to detect missing configuration, move that handling to the availability callback. Activation, deactivation, removal and A/B start/end callbacks describe gameplay transitions. Cleanup of expired hidden records is silent. The built-in UI refreshes its icons from the public lists and closes a view whose owner becomes unavailable. Restoring content lets the player open its view again.
+
 ## Documentation
 
 For detailed documentation and guides, visit:

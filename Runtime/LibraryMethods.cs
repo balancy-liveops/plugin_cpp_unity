@@ -135,6 +135,18 @@ namespace Balancy
 
             [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
             public static extern IntPtr balancyNotification_GetShopUnnyId(int notificationId);
+
+            [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
+            public static extern int balancyNotification_GetContentKind(int notificationId);
+
+            [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
+            public static extern int balancyNotification_GetAvailabilityChange(int notificationId);
+
+            [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
+            public static extern IntPtr balancyNotification_GetModelId(int notificationId);
+
+            [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
+            public static extern IntPtr balancyNotification_GetInstanceId(int notificationId);
 #endif
 
 #if !UNITY_WEBGL || UNITY_EDITOR
@@ -151,6 +163,18 @@ namespace Balancy
 
             [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
             public static extern IntPtr balancyNotificationPtr_GetShopUnnyId(IntPtr notificationPtr);
+
+            [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
+            public static extern int balancyNotificationPtr_GetContentKind(IntPtr notificationPtr);
+
+            [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
+            public static extern int balancyNotificationPtr_GetAvailabilityChange(IntPtr notificationPtr);
+
+            [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
+            public static extern IntPtr balancyNotificationPtr_GetModelId(IntPtr notificationPtr);
+
+            [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
+            public static extern IntPtr balancyNotificationPtr_GetInstanceId(IntPtr notificationPtr);
 #endif
 
             //[DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]

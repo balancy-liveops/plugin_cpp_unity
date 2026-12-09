@@ -376,6 +376,14 @@ namespace Balancy
             _originalConfig?.OnProgressUpdateCallback?.Invoke(fileName, progress);
         }
 
+        private static void DispatchAvailabilityChanged(int kind, IntPtr modelId, IntPtr instanceId, int change)
+        {
+            var info = new Callbacks.LiveOpsAvailabilityChangedInfo((Callbacks.LiveOpsContentKind)kind,
+                Marshal.PtrToStringUTF8(modelId), Marshal.PtrToStringUTF8(instanceId),
+                (Callbacks.ContentAvailabilityChange)change);
+            InvokeSubscribersSafely(Callbacks.OnLiveOpsAvailabilityChanged, callback => callback(info));
+        }
+
         [AOT.MonoPInvokeCallback(typeof(Balancy.StatusUpdateCallback))]
         private static void OnStatusUpdate(IntPtr notificationPtr)
         {
@@ -463,6 +471,21 @@ namespace Balancy
                     case Notifications.NotificationType.UserRefreshed:
                         InvokeSubscribersSafely(Balancy.Callbacks.OnGameRefreshed, callback => callback());
                         break;
+                    case Notifications.NotificationType.OnContentAvailabilityChanged: {
+#if UNITY_WEBGL && !UNITY_EDITOR
+                        var kind = LibraryMethods.General.balancyNotification_GetContentKind(notificationId);
+                        var change = LibraryMethods.General.balancyNotification_GetAvailabilityChange(notificationId);
+                        var modelId = LibraryMethods.General.balancyNotification_GetModelId(notificationId);
+                        var instanceId = LibraryMethods.General.balancyNotification_GetInstanceId(notificationId);
+#else
+                        var kind = LibraryMethods.General.balancyNotificationPtr_GetContentKind(notificationPtr);
+                        var change = LibraryMethods.General.balancyNotificationPtr_GetAvailabilityChange(notificationPtr);
+                        var modelId = LibraryMethods.General.balancyNotificationPtr_GetModelId(notificationPtr);
+                        var instanceId = LibraryMethods.General.balancyNotificationPtr_GetInstanceId(notificationPtr);
+#endif
+                        DispatchAvailabilityChanged(kind, modelId, instanceId, change);
+                        break;
+                    }
                     case Notifications.NotificationType.OnNewEventActivated: {
 #if UNITY_WEBGL && !UNITY_EDITOR
                         IntPtr eventInfoPtr = LibraryMethods.General.balancyNotification_GetEventInfo(notificationId);

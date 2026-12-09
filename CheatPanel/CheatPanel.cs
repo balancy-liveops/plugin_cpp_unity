@@ -62,6 +62,16 @@ namespace Balancy.Cheats
             });
         }
 
+        private void OnEnable() => Balancy.Callbacks.OnLiveOpsAvailabilityChanged += OnAvailabilityChanged;
+
+        private void OnDisable() => Balancy.Callbacks.OnLiveOpsAvailabilityChanged -= OnAvailabilityChanged;
+
+        private void OnAvailabilityChanged(Callbacks.LiveOpsAvailabilityChangedInfo info)
+        {
+            // Refresh counts and A/B assignments on the next Update, even between timer ticks.
+            refreshTimeLeft = 0;
+        }
+
         private void Update()
         {
             if (!Balancy.Main.IsReadyToUse)

@@ -15,8 +15,25 @@ namespace Balancy.CheatPanel
         [SerializeField] private GameObject notActiveHeaderPrefab;
         
         
+        private bool _refreshRequested;
+
+        private void OnAvailabilityChanged(Callbacks.LiveOpsAvailabilityChangedInfo info)
+        {
+            if (info.ContentKind == Callbacks.LiveOpsContentKind.Event)
+                _refreshRequested = true;
+        }
+
+        private void OnDataUpdated(Callbacks.DataUpdatedStatus status) => _refreshRequested = true;
+
+        private void LateUpdate()
+        {
+            if (_refreshRequested) Refresh();
+        }
+
         private void OnEnable()
         {
+            Balancy.Callbacks.OnLiveOpsAvailabilityChanged += OnAvailabilityChanged;
+            Balancy.Callbacks.OnDataUpdated += OnDataUpdated;
             Balancy.Callbacks.OnNewEventActivated += OnNewEventActivated;
             Balancy.Callbacks.OnEventDeactivated += OnEventDeactivated;
             Balancy.Callbacks.OnEventRemoved += OnEventDeactivated;
@@ -27,6 +44,8 @@ namespace Balancy.CheatPanel
         
         private void OnDisable()
         {
+            Balancy.Callbacks.OnLiveOpsAvailabilityChanged -= OnAvailabilityChanged;
+            Balancy.Callbacks.OnDataUpdated -= OnDataUpdated;
             Balancy.Callbacks.OnNewEventActivated -= OnNewEventActivated;
             Balancy.Callbacks.OnEventDeactivated -= OnEventDeactivated;
             Balancy.Callbacks.OnEventRemoved -= OnEventDeactivated;
@@ -44,12 +63,14 @@ namespace Balancy.CheatPanel
 
         private void Refresh()
         {
+            _refreshRequested = false;
             content.RemoveChildren();
             
             if (!Balancy.Main.IsReadyToUse)
                 return;
 
-            var smartInfo = Profiles.System.SmartInfo;
+            var smartInfo = Profiles.System?.SmartInfo;
+            if (smartInfo == null) return;
             var activeEvents = smartInfo.GameEvents;
             if (activeEvents.Count > 0)
             {
@@ -72,7 +93,7 @@ namespace Balancy.CheatPanel
 
                 foreach (var gameEvent in allEvents)
                 {
-                    if (smartInfo.HasGameEvent(gameEvent))
+                    if (gameEvent == null || smartInfo.HasGameEvent(gameEvent))
                         continue;
                     
                     var newItem = Instantiate(eventPrefab, content);

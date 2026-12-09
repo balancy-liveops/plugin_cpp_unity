@@ -42,6 +42,7 @@ namespace Balancy.Data.SmartObjects
 		
 		/// <summary>Returns null while the referenced model is unavailable in the loaded config.</summary>
 		public Balancy.Models.SmartObjects.GameOffer GameOffer => GetModelByUnnyId<Balancy.Models.SmartObjects.GameOffer>(_unnyIdGameOffer);
+		internal string GameOfferUnnyId => _unnyIdGameOffer;
         
         public override void InitData()
         {

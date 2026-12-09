@@ -21,6 +21,20 @@ namespace Balancy.UI
         }
         private Dictionary<string, ElementInfo> _activeElements = new Dictionary<string, ElementInfo>();
 
+        private bool _refreshAvailability;
+
+        private void OnAvailabilityChanged(Callbacks.LiveOpsAvailabilityChangedInfo info)
+        {
+            if (info.ContentKind != Callbacks.LiveOpsContentKind.ABTest)
+                _refreshAvailability = true;
+        }
+
+        private void LateUpdate()
+        {
+            if (_refreshAvailability && Main.IsReadyToUse)
+                RefreshAll();
+        }
+
         private void Awake()
         {
             Balancy.Callbacks.OnNewEventActivated += OnNewEventActivated;
@@ -30,6 +44,7 @@ namespace Balancy.UI
             Balancy.Callbacks.OnOfferDeactivated += OnOfferDeactivated;
             Balancy.Callbacks.OnOfferGroupDeactivated += OnOfferGroupDeactivated;
             Balancy.Callbacks.OnDataUpdated += OnDataUpdated;
+            Balancy.Callbacks.OnLiveOpsAvailabilityChanged += OnAvailabilityChanged;
             Balancy.Callbacks.OnProfileResetStart += CleanUp;
             Balancy.Callbacks.OnGameRefreshed += OnGameRefreshed;
             // Balancy.Callbacks.OnProfileResetFinish += RefreshAll;
@@ -47,6 +62,7 @@ namespace Balancy.UI
             Balancy.Callbacks.OnOfferDeactivated -= OnOfferDeactivated;
             Balancy.Callbacks.OnOfferGroupDeactivated -= OnOfferGroupDeactivated;
             Balancy.Callbacks.OnDataUpdated -= OnDataUpdated;
+            Balancy.Callbacks.OnLiveOpsAvailabilityChanged -= OnAvailabilityChanged;
             Balancy.Callbacks.OnProfileResetStart -= CleanUp;
             Balancy.Callbacks.OnGameRefreshed -= OnGameRefreshed;
             // Balancy.Callbacks.OnProfileResetFinish -= RefreshAll;
@@ -86,11 +102,14 @@ namespace Balancy.UI
 
         private void RefreshAll()
         {
+            _refreshAvailability = false;
             CleanUp();
-            
-            var allEvents = Profiles.System.SmartInfo.GameEvents;
-            var allOffers = Profiles.System.SmartInfo.GameOffers;
-            var allOfferGroups = Profiles.System.SmartInfo.GameOfferGroups;
+
+            var smartInfo = Profiles.System?.SmartInfo;
+            if (smartInfo == null) return;
+            var allEvents = smartInfo.GameEvents;
+            var allOffers = smartInfo.GameOffers;
+            var allOfferGroups = smartInfo.GameOfferGroups;
 
             foreach (var eventInfo in allEvents)
                 TryToAddEvent(eventInfo);

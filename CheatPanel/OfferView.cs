@@ -28,21 +28,27 @@ namespace Balancy.Cheats
 
         public void Init(OfferInfo offerInfo)
         {
+            var gameOffer = offerInfo?.GameOffer;
+            if (gameOffer == null)
+            {
+                gameObject.SetActive(false);
+                return;
+            }
+
             _offerInfo = offerInfo;
             SetOffer(offerInfo);
-            var gameOffer = offerInfo.GameOffer;
-            
+
             title.text = gameOffer.Name.Value;
             description.text = gameOffer.Description.Value;
 
             gameOffer.Icon?.LoadSprite(sprite =>
             {
-                imgIcon.sprite = sprite;
+                if (imgIcon != null) imgIcon.sprite = sprite;
             });
             
             gameOffer.Sprite?.LoadSprite(sprite =>
             {
-                imgBigSprite.sprite = sprite;
+                if (imgBigSprite != null) imgBigSprite.sprite = sprite;
             });
 
             ApplyPrice();

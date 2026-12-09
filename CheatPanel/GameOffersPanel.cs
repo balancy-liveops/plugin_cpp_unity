@@ -34,8 +34,26 @@ namespace Balancy.CheatPanel
             Refresh();
         }
         
+        private bool _refreshRequested;
+
+        private void OnAvailabilityChanged(Callbacks.LiveOpsAvailabilityChangedInfo info)
+        {
+            if (info.ContentKind == Callbacks.LiveOpsContentKind.Offer ||
+                info.ContentKind == Callbacks.LiveOpsContentKind.OfferGroup)
+                _refreshRequested = true;
+        }
+
+        private void OnDataUpdated(Callbacks.DataUpdatedStatus status) => _refreshRequested = true;
+
+        private void LateUpdate()
+        {
+            if (_refreshRequested) Refresh();
+        }
+
         private void OnEnable()
         {
+            Balancy.Callbacks.OnLiveOpsAvailabilityChanged += OnAvailabilityChanged;
+            Balancy.Callbacks.OnDataUpdated += OnDataUpdated;
             Balancy.Callbacks.OnNewOfferActivated += OnNewOfferActivated;
             Balancy.Callbacks.OnOfferDeactivated += OnOfferDeactivated;
             Balancy.Callbacks.OnNewOfferGroupActivated += OnNewOfferGroupActivated;
@@ -46,6 +64,8 @@ namespace Balancy.CheatPanel
 
         private void OnDisable()
         {
+            Balancy.Callbacks.OnLiveOpsAvailabilityChanged -= OnAvailabilityChanged;
+            Balancy.Callbacks.OnDataUpdated -= OnDataUpdated;
             Balancy.Callbacks.OnNewOfferActivated -= OnNewOfferActivated;
             Balancy.Callbacks.OnOfferDeactivated -= OnOfferDeactivated;
             Balancy.Callbacks.OnNewOfferGroupActivated -= OnNewOfferGroupActivated;
@@ -54,12 +74,15 @@ namespace Balancy.CheatPanel
 
         private void Refresh()
         {
+            _refreshRequested = false;
             content.RemoveChildren();
             
             if (!Balancy.Main.IsReadyToUse)
                 return;
             
-            var activeOffers = Profiles.System.SmartInfo.GameOffers;
+            var smartInfo = Profiles.System?.SmartInfo;
+            if (smartInfo == null) return;
+            var activeOffers = smartInfo.GameOffers;
             
             if (activeOffers.Count > 0)
             {
@@ -75,7 +98,7 @@ namespace Balancy.CheatPanel
                 }
             }
             
-            var activeOfferGroups = Profiles.System.SmartInfo.GameOfferGroups;
+            var activeOfferGroups = smartInfo.GameOfferGroups;
             if (activeOfferGroups.Count > 0)
             {
                 var headerItem = Instantiate(offerGroupsHeaderPrefab, content);

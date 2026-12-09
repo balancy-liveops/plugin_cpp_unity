@@ -15,10 +15,16 @@ namespace Balancy.Cheats
         
         public void Init(OfferGroupInfo offerInfo)
         {
+            var gameOffer = offerInfo?.GameOfferGroup;
+            if (gameOffer == null)
+            {
+                gameObject.SetActive(false);
+                return;
+            }
+
             _offerInfo = offerInfo;
             SetOffer(offerInfo);
-            var gameOffer = offerInfo.GameOfferGroup;
-            
+
             title.text = gameOffer.Name.Value;
 
             // gameOffer.Icon?.LoadSprite(sprite =>
@@ -34,9 +40,11 @@ namespace Balancy.Cheats
         {
             content.RemoveChildren();
             
-            var storeItems = _offerInfo.GameOfferGroup.StoreItems;
+            var storeItems = _offerInfo?.GameOfferGroup?.StoreItems;
+            if (storeItems == null) return;
             foreach (var storeItem in storeItems)
             {
+                if (storeItem == null) continue;
                 var newItem = Instantiate(storeItemPrefab, content);
                 newItem.SetActive(true);
                 newItem.GetComponent<StoreItemView>().Init(storeItem, _offerInfo.CanPurchase(storeItem), TryToBuy);
@@ -48,7 +56,7 @@ namespace Balancy.Cheats
             Balancy.API.InitPurchaseOffer(_offerInfo, storeItem, (success, error) =>
             {
                 Debug.Log("BUY COMPLETE : " + success + " error = " + error);
-                Refresh();
+                if (this != null && isActiveAndEnabled) Refresh();
             });
         }
     }

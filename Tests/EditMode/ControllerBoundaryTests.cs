@@ -121,6 +121,49 @@ namespace Balancy.Tests
             Assert.That(calls, Is.EqualTo(1));
         }
 
+        [TestCase(0, "event-实例", 0)]
+        [TestCase(1, "offer-实例", 1)]
+        [TestCase(2, "group-实例", 0)]
+        [TestCase(3, null, 1)]
+        public void AvailabilityDispatchCopiesUtf8IdentityAndOnlyInvokesItsOwnSubscribers(
+            int kind, string instanceId, int change)
+        {
+            var model = Marshal.StringToCoTaskMemUTF8("模型");
+            var instance = Marshal.StringToCoTaskMemUTF8(instanceId);
+            Callbacks.LiveOpsAvailabilityChangedInfo? received = null;
+            int lifecycleCalls = 0;
+            Callbacks.OnNewEventActivated += _ => lifecycleCalls++;
+            Callbacks.OnEventRemoved += _ => lifecycleCalls++;
+            Callbacks.OnEventDeactivated += _ => lifecycleCalls++;
+            Callbacks.OnNewOfferActivated += _ => lifecycleCalls++;
+            Callbacks.OnOfferDeactivated += (_, __) => lifecycleCalls++;
+            Callbacks.OnNewOfferGroupActivated += _ => lifecycleCalls++;
+            Callbacks.OnOfferGroupDeactivated += _ => lifecycleCalls++;
+            Callbacks.OnNewAbTestStarted += _ => lifecycleCalls++;
+            Callbacks.OnAbTestEnded += _ => lifecycleCalls++;
+            Callbacks.OnLiveOpsAvailabilityChanged += _ => throw new InvalidOperationException("availability subscriber failed");
+            Callbacks.OnLiveOpsAvailabilityChanged += info => received = info;
+            try
+            {
+                LogAssert.Expect(LogType.Error, new Regex("availability subscriber failed"));
+                typeof(Controller).GetMethod("DispatchAvailabilityChanged", BindingFlags.Static | BindingFlags.NonPublic)
+                    .Invoke(null, new object[] { kind, model, instance, change });
+            }
+            finally
+            {
+                Marshal.FreeCoTaskMem(model);
+                Marshal.FreeCoTaskMem(instance);
+            }
+            Assert.That(received.HasValue, Is.True);
+            Assert.That((int)received.Value.ContentKind, Is.EqualTo(kind));
+            Assert.That(received.Value.ModelId, Is.EqualTo("模型"));
+            Assert.That(received.Value.InstanceId, Is.EqualTo(instanceId));
+            Assert.That((int)received.Value.Change, Is.EqualTo(change));
+            Assert.That(lifecycleCalls, Is.Zero);
+            ClearCallbacks.Invoke(null, null);
+            Assert.That(Callbacks.OnLiveOpsAvailabilityChanged, Is.Null);
+        }
+
         [Test]
         public void UnknownNotificationIsReportedWithoutThrowing()
         {
