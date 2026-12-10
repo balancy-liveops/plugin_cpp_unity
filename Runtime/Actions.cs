@@ -27,6 +27,11 @@ namespace Balancy
                 ShopSlot
             }
 
+            // Persist these with the store transaction so a later restore retains its original owner.
+            public string PurchaseAccountId;
+            public string CheckoutId;
+            public bool CapturedSlotMultiplier;
+            public float SlotMultiplier;
             public string ProductId;
             public PurchaseType Type;
             public string StoreItemUnnyId;
@@ -43,6 +48,11 @@ namespace Balancy
             public BalancyProductInfo(ShopSlot shopSlot)
             {
                 Type = PurchaseType.ShopSlot;
+                if (shopSlot != null)
+                {
+                    CapturedSlotMultiplier = true;
+                    SlotMultiplier = shopSlot.Multiplier;
+                }
                 ProductId = shopSlot?.Slot?.StoreItem?.Price?.Product?.ProductId;
                 StoreItemUnnyId = shopSlot?.Slot?.StoreItem?.UnnyId;
                 OfferUnnyId = shopSlot?.Slot?.UnnyId;
@@ -69,8 +79,21 @@ namespace Balancy
             public bool Equals(BalancyProductInfo other)
             {
                 if (other == null) return false;
-                return ProductId == other.ProductId && Type == other.Type && StoreItemUnnyId == other.StoreItemUnnyId && 
-                       OfferInstanceId == other.OfferInstanceId;
+                if (!string.IsNullOrEmpty(CheckoutId) && !string.IsNullOrEmpty(other.CheckoutId))
+                    return CheckoutId == other.CheckoutId && PurchaseAccountId == other.PurchaseAccountId;
+                return PurchaseAccountId == other.PurchaseAccountId && SameProduct(other);
+            }
+
+            internal bool SameProduct(BalancyProductInfo other)
+            {
+                return other != null && ProductId == other.ProductId && Type == other.Type &&
+                    StoreItemUnnyId == other.StoreItemUnnyId && OfferUnnyId == other.OfferUnnyId &&
+                    OfferInstanceId == other.OfferInstanceId;
+            }
+
+            internal BalancyProductInfo CaptureCheckout()
+            {
+                return (BalancyProductInfo)MemberwiseClone();
             }
 
             public StoreItem GetStoreItem()
