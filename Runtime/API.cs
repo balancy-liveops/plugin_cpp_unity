@@ -13,42 +13,17 @@ namespace Balancy
         private class CallbacksData
         {
             public Actions.BalancyProductInfo ProductInfo;
-            public readonly Actions.BalancyProductInfo Checkout;
             public Action<bool, string> Callback;
 
             public CallbacksData(Actions.BalancyProductInfo productInfo, Action<bool, string> callback)
             {
                 ProductInfo = productInfo;
-                Checkout = productInfo.CaptureCheckout();
                 Callback = callback;
             }
         }
 
         private static List<CallbacksData> _callbacks = new List<CallbacksData>();
         private static readonly object _purchaseCallbacksLock = new object();
-
-        private static Func<string> _purchaseAccountId = ReadPurchaseAccountId;
-#if UNITY_EDITOR || UNITY_STANDALONE || UNITY_ANDROID || UNITY_WSA
-        private static bool _purchaseAccountReaderMissing;
-#endif
-        private static string ReadPurchaseAccountId()
-        {
-            if (!Controller.IsNativeInitialized) return null;
-#if UNITY_EDITOR || UNITY_STANDALONE || UNITY_ANDROID || UNITY_WSA
-            if (_purchaseAccountReaderMissing) return null;
-            try
-            {
-                return Marshal.PtrToStringUTF8(LibraryMethods.General.balancyGetPurchaseAccountId());
-            }
-            catch (EntryPointNotFoundException)
-            {
-                _purchaseAccountReaderMissing = true;
-                return null;
-            }
-#else
-            return Marshal.PtrToStringUTF8(LibraryMethods.General.balancyGetPurchaseAccountId());
-#endif
-        }
 
         private static void HardPurchase(Actions.BalancyProductInfo productInfo, Action<bool, string> callback)
         {
@@ -58,8 +33,6 @@ namespace Balancy
                 return;
             }
 
-            productInfo.PurchaseAccountId = _purchaseAccountId();
-            productInfo.CheckoutId = Guid.NewGuid().ToString("N");
             var pending = new CallbacksData(productInfo, callback);
             lock (_purchaseCallbacksLock)
                 _callbacks.Add(pending);
@@ -84,30 +57,29 @@ namespace Balancy
         {
             lock (_purchaseCallbacksLock)
             {
-                var exact = _callbacks.Find(entry => ReferenceEquals(entry.ProductInfo, productInfo)
-                    || (!string.IsNullOrEmpty(productInfo.CheckoutId) && entry.Checkout.CheckoutId == productInfo.CheckoutId));
-                if (exact != null)
+                // Prefer exact identity. If a platform plugin serializes and rebuilds
+                // the descriptor, fall back to FIFO value matching.
+                for (int i = 0; i < _callbacks.Count; i++)
                 {
-                    _callbacks.Remove(exact);
-                    return exact;
+                    if (ReferenceEquals(_callbacks[i].ProductInfo, productInfo))
+                    {
+                        var exact = _callbacks[i];
+                        _callbacks.RemoveAt(i);
+                        return exact;
+                    }
                 }
-                if (!string.IsNullOrEmpty(productInfo.CheckoutId)) return null;
-
-                // Older providers may restore only the original fields. A SKU by itself identifies a product,
-                // not a checkout. Only a unique matching occurrence or a descriptor bound to an owner can match.
-                if (string.IsNullOrEmpty(productInfo.PurchaseAccountId) && string.IsNullOrEmpty(productInfo.OfferInstanceId))
-                    return null;
-                CallbacksData match = null;
-                foreach (var entry in _callbacks)
+                for (int i = 0; i < _callbacks.Count; i++)
                 {
-                    if (!entry.Checkout.SameProduct(productInfo)) continue;
-                    if (!string.IsNullOrEmpty(productInfo.PurchaseAccountId) && entry.Checkout.PurchaseAccountId != productInfo.PurchaseAccountId) continue;
-                    if (match != null) return null;
-                    match = entry;
+                    if (_callbacks[i].ProductInfo?.Equals(productInfo) == true)
+                    {
+                        var equivalent = _callbacks[i];
+                        _callbacks.RemoveAt(i);
+                        return equivalent;
+                    }
                 }
-                if (match != null) _callbacks.Remove(match);
-                return match;
             }
+
+            return null;
         }
 
         private static void CleanUpPendingPurchaseCallbacks()
@@ -333,42 +305,15 @@ namespace Balancy
                         return;
                     }
 
-                    void KeepReceipt(string reason)
-                    {
-                        InvokeValidationCallback(validationCallback, false, false);
-                        InvokePurchaseCallback(callback?.Callback, false, reason);
-                    }
-
-                    var original = callback?.Checkout ?? productInfo;
-                    var owner = original.PurchaseAccountId;
-                    if (string.IsNullOrEmpty(owner) || owner != _purchaseAccountId()
-                        || (!string.IsNullOrEmpty(productInfo.PurchaseAccountId) && productInfo.PurchaseAccountId != owner)
-                        || !original.SameProduct(productInfo))
-                    {
-                        KeepReceipt("Purchase owner or checkout could not be verified. Keep the receipt for manual recovery.");
-                        return;
-                    }
-                    productInfo = original;
-                    if (!string.IsNullOrEmpty(paymentInfo.ProductId) && paymentInfo.ProductId != productInfo.ProductId)
-                    {
-                        KeepReceipt("The receipt product differs from the original checkout.");
-                        return;
-                    }
-
                     void HandleResponse(Balancy.Core.Responses.PurchaseProductResponseData responseData)
                     {
-                        if (owner != _purchaseAccountId())
-                        {
-                            KeepReceipt("The purchase account changed during validation. Keep the receipt for manual recovery.");
-                            return;
-                        }
                         Debug.Log(
                             $"Response: {responseData.Success} ErrorCode = {responseData.ErrorCode} Message = {responseData.ErrorMessage} Product = {responseData.ProductId}");
 
                         InvokeValidationCallback(validationCallback, responseData.Success, responseData.RemoveFromPending);
                         InvokePurchaseCallback(callback?.Callback, responseData.Success, responseData.ErrorMessage);
 
-                        if (responseData.Success && owner == _purchaseAccountId())
+                        if (responseData.Success)
                         {
                             paymentInfo.PriceUSD = responseData.PriceUSD;
                             try { productInfo.ReportThePurchase(paymentInfo); }
@@ -378,58 +323,86 @@ namespace Balancy
 
                     ExecutePurchaseValidation(InvokeCallbacks =>
                     {
-                        // Reuse the original purchase path. Substituting a base StoreItem loses offer rewards,
-                        // slot multipliers and the ownership of a specific occurrence.
-                        var storeItem = productInfo.GetStoreItem();
-                        if (storeItem == null || string.IsNullOrEmpty(productInfo.StoreItemUnnyId) || storeItem.UnnyId != productInfo.StoreItemUnnyId)
-                        {
-                            InvokeCallbacks(new Core.Responses.PurchaseProductResponseData { ErrorMessage = Constants.Errors.StoreItemNull });
-                            return;
-                        }
-                        if (string.IsNullOrEmpty(productInfo.ProductId) || storeItem.Price?.Product?.ProductId != productInfo.ProductId)
-                        {
-                            InvokeCallbacks(new Core.Responses.PurchaseProductResponseData { ErrorMessage = "The checkout product is no longer available." });
-                            return;
-                        }
-                        JsonBasedObject target;
                         switch (productInfo.Type)
                         {
                             case Actions.BalancyProductInfo.PurchaseType.StoreItem:
-                                target = storeItem;
+                            {
+                                var storeItem = productInfo.GetStoreItem();
+                                HardPurchaseStoreItem(storeItem, paymentInfo, InvokeCallbacks, requireValidation);
                                 break;
+                            }
                             case Actions.BalancyProductInfo.PurchaseType.ShopSlot:
-                                var slot = Profiles.System?.ShopsInfo?.FindShopSlot(productInfo.OfferUnnyId);
-                                target = slot?.Slot?.StoreItem?.UnnyId == productInfo.StoreItemUnnyId &&
-                                    productInfo.CapturedSlotMultiplier && slot.Multiplier == productInfo.SlotMultiplier ? slot : null;
+                            {
+                                var shopSlot =
+                                    Balancy.Profiles.System.ShopsInfo.FindShopSlot(productInfo.OfferUnnyId);
+                                if (shopSlot != null)
+                                    HardPurchaseShopSlot(shopSlot, paymentInfo, InvokeCallbacks, requireValidation);
+                                else
+                                {
+                                    var storeItem = productInfo.GetStoreItem();
+                                    HardPurchaseStoreItem(storeItem, paymentInfo, InvokeCallbacks, requireValidation);
+                                }
                                 break;
+                            }
                             case Actions.BalancyProductInfo.PurchaseType.Offer:
-                                var offer = Profiles.System?.SmartInfo?.FindOfferInfo(productInfo.OfferInstanceId);
-                                target = offer?.GameOffer != null && offer.GameOffer.UnnyId == productInfo.OfferUnnyId ? offer : null;
+                            {
+                                var offerInfo =
+                                    Balancy.Profiles.System.SmartInfo.FindOfferInfo(productInfo.OfferInstanceId);
+                                if (offerInfo != null)
+                                {
+                                    HardPurchaseGameOffer(offerInfo, paymentInfo, InvokeCallbacks, requireValidation);
+                                }
+                                else
+                                {
+                                    // Offer instance is gone (stale ID from previous session or deactivated mid-purchase).
+                                    // Fall back to completing the purchase via StoreItem so the user gets what they paid for.
+                                    var storeItem = productInfo.GetStoreItem();
+                                    if (storeItem != null)
+                                    {
+                                        Debug.LogWarning($"OfferInfo not found for InstanceId={productInfo.OfferInstanceId}, falling back to StoreItem purchase.");
+                                        HardPurchaseStoreItem(storeItem, paymentInfo, InvokeCallbacks, requireValidation);
+                                    }
+                                    else
+                                    {
+                                        InvokeCallbacks(new Core.Responses.PurchaseProductResponseData
+                                            { Success = false, ErrorMessage = Constants.Errors.OfferInfoNull });
+                                    }
+                                }
+
                                 break;
+                            }
                             case Actions.BalancyProductInfo.PurchaseType.OfferGroup:
-                                var group = Profiles.System?.SmartInfo?.FindOfferGroupInfo(productInfo.OfferInstanceId);
-                                target = group?.GameOfferGroup != null && group.GameOfferGroup.UnnyId == productInfo.OfferUnnyId ? group : null;
+                            {
+                                var offerGroupInfo =
+                                    Balancy.Profiles.System.SmartInfo.FindOfferGroupInfo(productInfo.OfferInstanceId);
+                                if (offerGroupInfo != null)
+                                {
+                                    var storeItem = productInfo.GetStoreItem();
+                                    HardPurchaseGameOfferGroup(offerGroupInfo, storeItem, paymentInfo,
+                                        InvokeCallbacks, requireValidation);
+                                }
+                                else
+                                {
+                                    // OfferGroup instance is gone — fall back to StoreItem purchase.
+                                    var storeItem = productInfo.GetStoreItem();
+                                    if (storeItem != null)
+                                    {
+                                        Debug.LogWarning($"OfferGroupInfo not found for InstanceId={productInfo.OfferInstanceId}, falling back to StoreItem purchase.");
+                                        HardPurchaseStoreItem(storeItem, paymentInfo, InvokeCallbacks, requireValidation);
+                                    }
+                                    else
+                                    {
+                                        InvokeCallbacks(new Core.Responses.PurchaseProductResponseData
+                                            { Success = false, ErrorMessage = Constants.Errors.OfferGroupInfoNull });
+                                    }
+                                }
+
                                 break;
+                            }
                             default:
-                                target = null;
+                                InvokeCallbacks(new Core.Responses.PurchaseProductResponseData
+                                    { Success = false, ErrorMessage = "Unsupported purchase type" });
                                 break;
-                        }
-                        if (target == null || !target.IsValid)
-                        {
-                            InvokeCallbacks(new Core.Responses.PurchaseProductResponseData { ErrorMessage = "Original purchase terms are unavailable. Keep the receipt for manual recovery." });
-                            return;
-                        }
-                        var interop = ProtectedFromGCCallback(InvokeCallbacks);
-                        try
-                        {
-                            LibraryMethods.API.balancyHardPurchaseForAccount(owner, (int)productInfo.Type, target.GetRawPointer(),
-                                productInfo.Type == Actions.BalancyProductInfo.PurchaseType.OfferGroup ? storeItem.GetRawPointer() : IntPtr.Zero,
-                                paymentInfo, interop.CallbackId, interop.StaticCallback, requireValidation);
-                        }
-                        catch
-                        {
-                            lock (_callbackLock) _callbackStorage.Remove(interop.CallbackId);
-                            throw;
                         }
                     }, HandleResponse);
                 }
@@ -441,7 +414,6 @@ namespace Balancy
             else
             {
                 Debug.LogError("productInfo is null -> can't validate it");
-                if (result == Actions.PurchaseResult.Success) InvokeValidationCallback(validationCallback, false, false);
             }
         }
 

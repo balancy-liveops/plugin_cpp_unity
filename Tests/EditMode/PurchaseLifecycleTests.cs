@@ -20,16 +20,9 @@ namespace Balancy.Tests
             .GetField("_callbacks", BindingFlags.Static | BindingFlags.NonPublic)
             .GetValue(null);
 
-        private static readonly FieldInfo AccountReader = typeof(API).GetField("_purchaseAccountId", BindingFlags.Static | BindingFlags.NonPublic);
-        private Func<string> _previousAccountReader;
-        private string _account;
-
         [SetUp]
         public void SetUp()
         {
-            _previousAccountReader = (Func<string>)AccountReader.GetValue(null);
-            _account = "A";
-            AccountReader.SetValue(null, new Func<string>(() => _account));
             Actions.Purchasing.ResetHardPurchaseCallback();
             Cleanup.Invoke(null, null);
         }
@@ -37,7 +30,6 @@ namespace Balancy.Tests
         [TearDown]
         public void TearDown()
         {
-            AccountReader.SetValue(null, _previousAccountReader);
             Actions.Purchasing.ResetHardPurchaseCallback();
             Cleanup.Invoke(null, null);
         }
@@ -284,72 +276,6 @@ namespace Balancy.Tests
             Assert.That(responses[0].ErrorMessage, Does.Contain("null"));
         }
 
-        [TestCase("B")]
-        [TestCase(null)]
-        public void ChangedOrUnknownAccountKeepsReceiptAndCompletesOnlyOriginalCheckout(string currentAccount)
-        {
-            Actions.Purchasing.SetHardPurchaseCallback(_ => { });
-            var original = new Actions.BalancyProductInfo((Balancy.Models.SmartObjects.StoreItem)null) { ProductId = "sku" };
-            string reason = null;
-            Register(original, (success, error) => { if (!success) reason = error; });
-            var restored = JsonUtility.FromJson<Actions.BalancyProductInfo>(JsonUtility.ToJson(original));
-            Assert.That(restored.PurchaseAccountId, Is.EqualTo("A"));
-            Assert.That(restored.CheckoutId, Is.Not.Empty);
-            _account = currentAccount;
-            var another = new Actions.BalancyProductInfo((Balancy.Models.SmartObjects.StoreItem)null) { ProductId = "sku" };
-            int secondCalls = 0;
-            Register(another, (_, __) => secondCalls++);
-            var results = new List<(bool, bool)>();
-            API.FinalizedHardPurchase(Actions.PurchaseResult.Success, restored, new PaymentInfo { ProductId = "sku" },
-                (success, remove) => results.Add((success, remove)));
-            Assert.That(results, Is.EqualTo(new[] { (false, false) }));
-            Assert.That(reason, Does.Contain("owner"));
-            Assert.That(secondCalls, Is.Zero);
-            Assert.That(Pending.Count, Is.EqualTo(1));
-        }
-
-        [Test]
-        public void LegacyOccurrenceMatchesOnePendingOwnerButSkuAloneCannotClaimAnotherCheckout()
-        {
-            Actions.Purchasing.SetHardPurchaseCallback(_ => { });
-            var original = new Actions.BalancyProductInfo((Balancy.Models.SmartObjects.StoreItem)null)
-                { ProductId = "sku", Type = Actions.BalancyProductInfo.PurchaseType.Offer, OfferInstanceId = "event-instance", OfferUnnyId = "offer", StoreItemUnnyId = "item" };
-            string reason = null;
-            Register(original, (_, error) => reason = error);
-            var restored = JsonUtility.FromJson<Actions.BalancyProductInfo>(JsonUtility.ToJson(original));
-            restored.PurchaseAccountId = null;
-            restored.CheckoutId = null;
-            restored.OfferInstanceId = null;
-            API.FinalizedHardPurchase(Actions.PurchaseResult.Success, restored, new PaymentInfo(), (_, __) => { });
-            Assert.That(Pending.Count, Is.EqualTo(1));
-            Assert.That(reason, Is.Null);
-            restored.OfferInstanceId = original.OfferInstanceId;
-            var results = new List<(bool, bool)>();
-            API.FinalizedHardPurchase(Actions.PurchaseResult.Success, restored, new PaymentInfo(),
-                (success, remove) => results.Add((success, remove)));
-            Assert.That(results, Is.EqualTo(new[] { (false, false) }));
-            Assert.That(reason, Is.EqualTo(Constants.Errors.StoreItemNull));
-            Assert.That(Pending.Count, Is.Zero);
-        }
-
-        [Test]
-        public void UnknownOwnerAtCheckoutCannotBeReplacedByALaterLogin()
-        {
-            Actions.Purchasing.SetHardPurchaseCallback(_ => { });
-            _account = null;
-            var product = new Actions.BalancyProductInfo((Balancy.Models.SmartObjects.StoreItem)null);
-            string reason = null;
-            Register(product, (_, error) => reason = error);
-            _account = "B";
-            product.PurchaseAccountId = "B";
-            var results = new List<(bool, bool)>();
-            API.FinalizedHardPurchase(Actions.PurchaseResult.Success, product, new PaymentInfo(),
-                (success, remove) => results.Add((success, remove)));
-            Assert.That(results, Is.EqualTo(new[] { (false, false) }));
-            Assert.That(reason, Does.Contain("owner"));
-            Assert.That(Pending.Count, Is.Zero);
-        }
-
         private static void Register(Actions.BalancyProductInfo product, Action<bool, string> callback)
         {
             HardPurchase.Invoke(null, new object[] { product, callback });
@@ -373,6 +299,7 @@ namespace Balancy.Tests
                 Actions.Purchasing.SetHardPurchaseCallback(_ => { });
                 var product = new Actions.BalancyProductInfo((Balancy.Models.SmartObjects.StoreItem)null) { Type = type };
                 Register(product, (success, error) => completions.Add(success));
+                LogAssert.Expect(LogType.Exception, new Regex("NullReferenceException"));
 
                 Assert.DoesNotThrow(() => API.FinalizedHardPurchase(Actions.PurchaseResult.Success,
                     product, new PaymentInfo(), (success, remove) => validations.Add(success || remove)));

@@ -28,9 +28,6 @@ namespace Balancy
 
         public static class General
         {
-            [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
-            public static extern IntPtr balancyGetPurchaseAccountId();
-
             [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
             public delegate void LogCallback(int level, string message);
             
@@ -849,10 +846,6 @@ namespace Balancy
 
             [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
             public static extern void balancyCloudStorage_ReadCollection(string collection, int callbackId, ResponseCallback callback);
-
-            [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
-            public static extern void balancyHardPurchaseForAccount(string accountId, int type, IntPtr target,
-                IntPtr storeItem, Core.PaymentInfo payment, int callbackId, ResponseCallback callback, bool requireValidation);
 
             [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
             public static extern void balancyHardPurchaseStoreItem(IntPtr storeItemPointer, Balancy.Core.PaymentInfo paymentInfo, int callbackId, ResponseCallback callback, bool requireValidation);
