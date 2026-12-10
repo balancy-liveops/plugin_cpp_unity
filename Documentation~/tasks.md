@@ -68,18 +68,20 @@ Balancy.CMS.OnTypeRequested = template =>
 ```
 
 Preserve/compose existing type factories if the game already registers other types.
-OnStart is called on activation, failed-task restoration and profile reload.
-OnStop releases subscriptions on completion, failure, deactivation, replacement and
-SDK shutdown. Hooks run on Unity's main thread after native mutation, never while
-holding the native mutation lock. A run that ends before queued OnStart is delivered
-is skipped. OnStart exceptions are logged and OnStop is attempted for cleanup;
-no reward is automatically granted on handler failure.
+OnStart is called on activation, failed-task restoration, profile reload and the
+restart at its event's next instance (see "When the task's event ends" below).
+OnStop releases subscriptions on completion, failure, deactivation, replacement, the
+end of its event and SDK shutdown. Hooks run on Unity's main thread after native
+mutation, never while holding the native mutation lock. A run that ends before queued
+OnStart is delivered is skipped. OnStart exceptions are logged and OnStop is attempted
+for cleanup; no reward is automatically granted on handler failure.
 
 Keep the **CustomTaskContext**, not just TaskInfo, in asynchronous callbacks. Its
-immutable RunId identifies one activation. Reactivation/restoration/reload renews
-that token, so an old callback cannot update the new run. OnStop invalidates the
-handler's context. The SDK persists progress/status, not arbitrary C# handler fields;
-put additional game state in a player profile and reconnect events in OnStart.
+immutable RunId identifies one activation. Reactivation/restoration/reload and the
+restart at its event's next instance renew that token, so an old callback cannot
+update the new run. OnStop invalidates the handler's context. The SDK persists
+progress/status, not arbitrary C# handler fields; put additional game state in a
+player profile and reconnect events in OnStart.
 
 ## Complete C# lifecycle
 
@@ -118,6 +120,27 @@ LevelFailed API events, not arbitrary writes to the Level profile property.
 
 Client-side lifecycle validation protects integration invariants, not the authenticity
 of game events on a modified client. Authoritative rewards require server validation.
+
+### When the task's event ends
+
+A task activated with a GameEvent (the second argument of ActivateTask) stops when
+that event ends: when its instance finishes and `Callbacks.OnEventDeactivated` reports
+it. The record stays, with its progress and InProgress status, so play after the end
+can't raise what the event pays at its wrap-up. Built-in tasks stop counting. A custom
+task gets OnStop, and mutations through any context of that run return false, but
+context.Info keeps returning the record because the RunId doesn't change.
+
+While the finished instance stays listed (ManualRemove, until StopEventManually), a
+profile reload doesn't start the task again: OnStart doesn't run and the RunId isn't
+renewed. ActivateTask with that event resets the record without starting it. When the
+event's next instance starts (`Callbacks.OnNewEventActivated`), the task restarts with
+the progress it had: built-in tracking resumes, and a custom task gets OnStart with a
+new context and RunId. Once the finished instance is removed, a profile reload also
+starts the task again, before the next instance. Deactivate the task at the wrap-up if
+it shouldn't count again; ActivateTask resets its progress for a new round.
+
+Tasks activated without an event, or with an event that has no listed instance, keep
+counting.
 
 
 ### Custom progress and completion contract
@@ -176,6 +199,8 @@ A context variable never automatically becomes null. After restart/restore/profi
 reload, its old RunId no longer matches: mutation returns false and context.Info
 returns null. After deactivation, context.Info is also null. After completion or
 failure, context.Info may still return the terminal record while mutations fail.
+After the task's event ends, context.Info still returns the InProgress record while
+mutations fail, until the event's next instance restarts the task under a new RunId.
 OnStop also invalidates the particular context delivered to the lifecycle hooks.
 Independently created contexts are still protected by native RunId/status checks.
 
@@ -214,11 +239,12 @@ they do not have the stale-run protection of context mutation methods.
 
 OnStart/OnStop are virtual overrides, not C# events. Subscribe to game events in
 OnStart and detach them in OnStop. OnStart is queued for activation, restart, failed
-restoration and reloading an in-progress task. OnStop cleans up a previously started
-handler on completion, failure, deactivation, replacement and SDK teardown. Claim does
-not trigger another OnStop because completion already stopped tracking. The hooks run
-on the Unity main thread after native mutation; a run already ended before dispatch
-is skipped and therefore does not necessarily produce a start/stop pair.
+restoration, reloading an in-progress task and its event's next instance. OnStop
+cleans up a previously started handler on completion, failure, deactivation,
+replacement, the end of its event and SDK teardown. Claim does not trigger another
+OnStop because completion already stopped tracking. The hooks run on the Unity main
+thread after native mutation; a run already ended before dispatch is skipped and
+therefore does not necessarily produce a start/stop pair.
 
 Class construction still uses the existing CMS.OnTypeRequested factory and inheritance
 fallback. GeneratedMain already registers the generated factory (including TestTask).
@@ -240,8 +266,9 @@ audit for the focused regression coverage and platform limitations.
 
 Activation/restart and failed restoration publish a single RunId. Contexts captured
 from their notifications remain valid for that run; profile/manager reload deliberately
-starts a new run token. OnStop is invoked at most once per started handler, including
-when OnStart calls Main.Stop() and then throws. Context invalidation happens before OnStop.
+starts a new run token, except for a task whose event has ended, which stays stopped.
+OnStop is invoked at most once per started handler, including when OnStart calls
+Main.Stop() and then throws. Context invalidation happens before OnStop.
 
 Before distributing the package, verify all native slices with the C++ repository's
 `tools/check_task_exports.py`. A successful Editor test does not validate other native
@@ -264,4 +291,4 @@ An active `TaskCondition` or `TaskFieldNumber` observes changes to its task conf
 
 Built-in task wrappers are fallbacks for the existing C# `CMS.OnTypeRequested` and TypeScript `CMS.onTypeRequested` factory callbacks. A callback that previously handled a task template keeps its priority. TypeScript explicitly registered constructors (`CMS.register`) retain priority over the callback. Both numeric progress helpers reject NaN and infinity.
 
-Progress/status changes are published atomically: list listeners see a coherent task snapshot before property notifications. Updates that leave progress, status and numeric progress unchanged do not publish list notifications. Reload deliberately renews RunId even for existing built-in tasks, which writes that field to the profile. Legacy event/offer listeners using ConditionsManager have their own deferred queue, so an override-triggered transition can take two SDK frames. These are explicit timing/persistence changes; Own, Collect, Spend and streak completion rules remain unchanged.
+Progress/status changes are published atomically: list listeners see a coherent task snapshot before property notifications. Updates that leave progress, status and numeric progress unchanged do not publish list notifications. Reload deliberately renews RunId even for existing built-in tasks, which writes that field to the profile; a task whose event has ended stays stopped and keeps its RunId. Legacy event/offer listeners using ConditionsManager have their own deferred queue, so an override-triggered transition can take two SDK frames. These are explicit timing/persistence changes; Own, Collect, Spend and streak completion rules remain unchanged.
