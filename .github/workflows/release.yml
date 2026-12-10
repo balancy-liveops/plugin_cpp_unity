@@ -15,7 +15,7 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Verify native task ABI on every shipping platform
+      - name: Verify native task and LiveOps notification exports on every shipping platform
         run: |
           sudo apt-get update
           sudo apt-get install -y llvm
