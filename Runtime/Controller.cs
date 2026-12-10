@@ -384,6 +384,28 @@ namespace Balancy
             InvokeSubscribersSafely(Callbacks.OnLiveOpsAvailabilityChanged, callback => callback(info));
         }
 
+#if UNITY_EDITOR || UNITY_STANDALONE || UNITY_ANDROID || UNITY_WSA
+        private static bool _useLegacyEventNotificationLayout;
+
+        private static IntPtr GetDynamicEventInfo(IntPtr notificationPtr)
+        {
+            if (!_useLegacyEventNotificationLayout)
+            {
+                try
+                {
+                    return LibraryMethods.General.balancyNotificationPtr_GetEventInfo(notificationPtr);
+                }
+                catch (EntryPointNotFoundException)
+                {
+                    _useLegacyEventNotificationLayout = true;
+                }
+            }
+
+            // In v1.9.14 all three event notifications share this native prefix.
+            return Marshal.PtrToStructure<Notifications.LiveOpsNotification_OnNewEventActivated>(notificationPtr).EventInfo;
+        }
+#endif
+
         private static void DispatchEventNotification(Notifications.NotificationType type, IntPtr eventInfoPtr)
         {
             // A queued notification may outlive the occurrence's profile.
@@ -510,6 +532,8 @@ namespace Balancy
                     case Notifications.NotificationType.OnEventRemoved: {
 #if UNITY_WEBGL && !UNITY_EDITOR
                         var eventInfoPtr = LibraryMethods.General.balancyNotification_GetEventInfo(notificationId);
+#elif UNITY_EDITOR || UNITY_STANDALONE || UNITY_ANDROID || UNITY_WSA
+                        var eventInfoPtr = GetDynamicEventInfo(notificationPtr);
 #else
                         var eventInfoPtr = LibraryMethods.General.balancyNotificationPtr_GetEventInfo(notificationPtr);
 #endif

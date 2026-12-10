@@ -164,6 +164,33 @@ namespace Balancy.Tests
             Assert.That(Callbacks.OnLiveOpsAvailabilityChanged, Is.Null);
         }
 
+        [TestCase("LiveOpsNotification_OnNewEventActivated")]
+        [TestCase("LiveOpsNotification_OnEventDeactivated")]
+        [TestCase("LiveOpsNotification_OnEventRemoved")]
+        public void LegacyDynamicEventReaderPreservesThePointerForEachEventLayout(string name)
+        {
+            var flags = BindingFlags.Static | BindingFlags.NonPublic;
+            var legacy = typeof(Controller).GetField("_useLegacyEventNotificationLayout", flags);
+            var read = typeof(Controller).GetMethod("GetDynamicEventInfo", flags);
+            var layout = typeof(Controller).Assembly.GetType("Balancy.Core.Notifications+" + name, true);
+            var notification = Activator.CreateInstance(layout);
+            var expected = new IntPtr(12345);
+            layout.GetField("EventInfo").SetValue(notification, expected);
+            var buffer = Marshal.AllocHGlobal(Marshal.SizeOf(layout));
+            var previous = legacy.GetValue(null);
+            try
+            {
+                Marshal.StructureToPtr(notification, buffer, false);
+                legacy.SetValue(null, true);
+                Assert.That(read.Invoke(null, new object[] { buffer }), Is.EqualTo(expected));
+            }
+            finally
+            {
+                legacy.SetValue(null, previous);
+                Marshal.FreeHGlobal(buffer);
+            }
+        }
+
         [TestCase("OnNewEventActivated")]
         [TestCase("OnEventDeactivated")]
         [TestCase("OnEventRemoved")]
