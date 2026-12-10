@@ -22,7 +22,7 @@ NOTIFICATION_FIELDS = ('GetEventInfo', 'GetContentKind', 'GetAvailabilityChange'
 
 def required_exports(relative):
     prefix = 'balancyNotification_' if relative.startswith('WebGL/') else 'balancyNotificationPtr_'
-    return TASK_EXPORTS | {prefix + field for field in NOTIFICATION_FIELDS}
+    return TASK_EXPORTS | {'balancyGetPurchaseAccountId', 'balancyHardPurchaseForAccount'} | {prefix + field for field in NOTIFICATION_FIELDS}
 
 
 ARTIFACTS = [
@@ -59,7 +59,7 @@ def main():
                     if arch: command.append('--arch=' + arch)
                     command.append(str(path))
                 result = subprocess.run(command, text=True, capture_output=True, check=True)
-                names = set(re.findall(r'\b_?(balancy(?:Tasks|Notification(?:Ptr)?)_\w+)\b', result.stdout))
+                names = set(re.findall(r'\b_?(balancy(?:GetPurchaseAccountId|HardPurchaseForAccount|(?:Tasks|Notification(?:Ptr)?)_\w+))\b', result.stdout))
                 missing = required_exports(relative) - names
                 if missing: raise RuntimeError('missing: ' + ', '.join(sorted(missing)))
                 print('PASS', label)
