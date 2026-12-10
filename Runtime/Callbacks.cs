@@ -40,7 +40,7 @@ namespace Balancy
             AnotherSessionConflict = 1,
         }
 
-        public enum LiveOpsContentKind { Event = 0, Offer = 1, OfferGroup = 2, ABTest = 3 }
+        public enum LiveOpsContentKind { Event = 0, Offer = 1, OfferGroup = 2, ABTest = 3, DailyBonus = 4 }
         public enum ContentAvailabilityChange { Unavailable = 0, Restored = 1 }
 
         public readonly struct LiveOpsAvailabilityChangedInfo

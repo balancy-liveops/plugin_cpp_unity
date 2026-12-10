@@ -125,6 +125,8 @@ namespace Balancy.Tests
         [TestCase(1, "offer-实例", 1)]
         [TestCase(2, "group-实例", 0)]
         [TestCase(3, null, 1)]
+        [TestCase((int)Callbacks.LiveOpsContentKind.DailyBonus, null, 0)]
+        [TestCase((int)Callbacks.LiveOpsContentKind.DailyBonus, null, 1)]
         public void AvailabilityDispatchCopiesUtf8IdentityAndOnlyInvokesItsOwnSubscribers(
             int kind, string instanceId, int change)
         {
