@@ -32,6 +32,13 @@ namespace Balancy.Dictionaries
             
             [MarshalAs(UnmanagedType.LPStr)] public string UnnyId;
             [MarshalAs(UnmanagedType.LPStr)] public string LocationPath;
+
+            public bool MatchesSprite(SharedObjectInfo other)
+            {
+                return other != null && LocationPath == other.LocationPath && PixelsPerUnit == other.PixelsPerUnit
+                    && OffsetTop == other.OffsetTop && OffsetBottom == other.OffsetBottom
+                    && OffsetLeft == other.OffsetLeft && OffsetRight == other.OffsetRight;
+            }
         }
 
         internal static void Init(string cachePath, string resourcesPath)
@@ -108,12 +115,38 @@ namespace Balancy.Dictionaries
         {
             protected SharedObjectInfo _objectInfo = null;
             public Status Status = Status.None;
+            private int _publication = _catalogPublication;
+            private string _id;
+            public bool IsCurrent => Status == Status.Loaded && _publication == _catalogPublication;
+
+            public void StartLoad(string id)
+            {
+                _id = id;
+                _publication = _catalogPublication;
+                Status = Status.Loading;
+                // The native callback carries only the ID. Drain an older request before starting its replacement.
+                if (!NativeRequests.ContainsKey(id))
+                {
+                    NativeRequests.Add(id, this);
+                    LibraryMethods.Models.balancyDataObjectLoad(id, DataObjectLoaded);
+                }
+            }
+
+            protected bool DiscardObsoleteLoad()
+            {
+                if (_id == null) return false;
+                if (!AllObjects.TryGetValue(_id, out var current) || current != this) return true;
+                if (_publication == _catalogPublication) return false;
+                StartLoad(_id);
+                return true;
+            }
             
             protected string PathInStorage => CACHE_PATH + _objectInfo?.LocationPath;
             protected string PathInResources => RESOURCES_PATH + _objectInfo?.LocationPath;
 
             public void ProcessLoadedObject(SharedObjectInfo objectInfo)
             {
+                if (DiscardObsoleteLoad()) return;
                 _objectInfo = objectInfo;
                 if (objectInfo != null)
                 {
@@ -140,9 +173,30 @@ namespace Balancy.Dictionaries
 
             private readonly List<CallbackInfo> _callbacks = new List<CallbackInfo>();
             public Sprite Sprite;
+            private SharedObjectInfo _spriteInfo;
+            private Texture2D _ownedTexture;
+            // Do not root obsolete native assets across Unity's unused-asset sweeps.
+            // Live callers retain the old sprites. Explicit release also reclaims their SDK-created textures.
+            private readonly List<WeakReference> _previousAssets = new List<WeakReference>();
+
+            public void ReleaseAssets()
+            {
+                foreach (var reference in _previousAssets)
+                    if (reference.Target is Object asset && asset != null) Object.Destroy(asset);
+                _previousAssets.Clear();
+                if (Sprite != null) Object.Destroy(Sprite);
+                if (_ownedTexture != null) Object.Destroy(_ownedTexture);
+                Sprite = null;
+                _ownedTexture = null;
+            }
 
             protected override void OnObjectLoaded()
             {
+                if (Sprite != null && _objectInfo.MatchesSprite(_spriteInfo))
+                {
+                    SetSprite(Sprite, _ownedTexture);
+                    return;
+                }
 #if UNITY_WEBGL && !UNITY_EDITOR
                 // For WebGL: Use UnityWebRequest to load texture asynchronously
                 _mainThreadInstance.StartCoroutine(LoadTextureWebGL());
@@ -159,7 +213,8 @@ namespace Balancy.Dictionaries
             {
                 Texture2D texture = TryToLoadTextureFromResources();
 
-                if (texture == null)
+                bool ownsTexture = texture == null;
+                if (ownsTexture)
                 {
                     var path = PathInStorage;
                     if (!File.Exists(path))
@@ -172,12 +227,10 @@ namespace Balancy.Dictionaries
                             return;
                         }
                     }
-                    byte[] bytes = File.ReadAllBytes(path);
-                    texture = new Texture2D(1, 1, TextureFormat.RGBA32, false);
-                    texture.LoadImage(bytes);
+                    texture = ReadTextureFile(path);
                 }
 
-                CreateSpriteFromTexture(texture);
+                CreateSpriteFromTexture(texture, ownsTexture);
             }
 
 #if UNITY_ANDROID && !UNITY_EDITOR
@@ -187,7 +240,7 @@ namespace Balancy.Dictionaries
                 Texture2D texture = TryToLoadTextureFromResources();
                 if (texture != null)
                 {
-                    CreateSpriteFromTexture(texture);
+                    CreateSpriteFromTexture(texture, false);
                     yield break;
                 }
 
@@ -195,9 +248,7 @@ namespace Balancy.Dictionaries
                 var cachePath = PathInStorage;
                 if (File.Exists(cachePath))
                 {
-                    byte[] bytes = File.ReadAllBytes(cachePath);
-                    texture = new Texture2D(1, 1, TextureFormat.RGBA32, false);
-                    texture.LoadImage(bytes);
+                    texture = ReadTextureFile(cachePath);
                     CreateSpriteFromTexture(texture);
                     yield break;
                 }
@@ -232,7 +283,7 @@ namespace Balancy.Dictionaries
                 if (texture != null)
                 {
                     //Debug.Log("**==>> [WebGL] Texture loaded from Resources");
-                    CreateSpriteFromTexture(texture);
+                    CreateSpriteFromTexture(texture, false);
                     yield break;
                 }
 
@@ -347,19 +398,49 @@ namespace Balancy.Dictionaries
             }
 #endif
 
-            private void CreateSpriteFromTexture(Texture2D texture)
+            private static Texture2D ReadTextureFile(string path)
             {
+                Texture2D texture = null;
+                try
+                {
+                    var bytes = File.ReadAllBytes(path);
+                    texture = new Texture2D(1, 1, TextureFormat.RGBA32, false);
+                    if (texture.LoadImage(bytes)) return texture;
+                }
+                catch (Exception error)
+                {
+                    Debug.LogException(error);
+                }
+                if (texture != null) Object.Destroy(texture);
+                return null;
+            }
+
+            private void CreateSpriteFromTexture(Texture2D texture, bool ownsTexture = true)
+            {
+                if (DiscardObsoleteLoad())
+                {
+                    if (ownsTexture && texture != null) Object.Destroy(texture);
+                    return;
+                }
                 if (texture == null)
                 {
                     SetSprite(null);
                     return;
                 }
 
-                Sprite sprite = Sprite.Create(texture, new Rect(0, 0, texture.width, texture.height),
-                    new Vector2(0.5f, 0.5f), _objectInfo.PixelsPerUnit, 0,
-                    SpriteMeshType.FullRect,
-                    new Vector4(_objectInfo.OffsetLeft, _objectInfo.OffsetBottom, _objectInfo.OffsetRight, _objectInfo.OffsetTop));
-                SetSprite(sprite);
+                Sprite sprite = null;
+                try
+                {
+                    sprite = Sprite.Create(texture, new Rect(0, 0, texture.width, texture.height),
+                        new Vector2(0.5f, 0.5f), _objectInfo.PixelsPerUnit, 0, SpriteMeshType.FullRect,
+                        new Vector4(_objectInfo.OffsetLeft, _objectInfo.OffsetBottom, _objectInfo.OffsetRight, _objectInfo.OffsetTop));
+                }
+                catch (Exception error)
+                {
+                    Debug.LogException(error);
+                }
+                if (sprite == null && ownsTexture) Object.Destroy(texture);
+                SetSprite(sprite, sprite != null && ownsTexture ? texture : null);
             }
 
             protected override void OnObjectLoadFailed()
@@ -374,8 +455,17 @@ namespace Balancy.Dictionaries
                 return Resources.Load<Texture2D>(fileNameWithoutExtension);
             }
             
-            private void SetSprite(Sprite sprite)
+            private void SetSprite(Sprite sprite, Texture2D ownedTexture = null)
             {
+                if (DiscardObsoleteLoad()) return;
+                if (!ReferenceEquals(Sprite, sprite))
+                {
+                    _previousAssets.RemoveAll(reference => !(reference.Target is Object asset) || asset == null);
+                    if (Sprite != null) _previousAssets.Add(new WeakReference(Sprite));
+                    if (_ownedTexture != null) _previousAssets.Add(new WeakReference(_ownedTexture));
+                }
+                _ownedTexture = ownedTexture;
+                _spriteInfo = _objectInfo;
                 Sprite = sprite;
                 Status = Sprite != null ? Status.Loaded : Status.None;
 
@@ -388,7 +478,7 @@ namespace Balancy.Dictionaries
                         info.LoadHandler.Finish();
                         try
                         {
-                            info.Callback?.Invoke(Sprite);
+                            info.Callback?.Invoke(sprite);
                         }
                         catch (Exception exception)
                         {
@@ -459,7 +549,7 @@ namespace Balancy.Dictionaries
                         info.LoadHandler.Finish();
                         try
                         {
-                            info.Callback?.Invoke(FilePath);
+                            info.Callback?.Invoke(path);
                         }
                         catch (Exception exception)
                         {
@@ -544,6 +634,12 @@ namespace Balancy.Dictionaries
         }
 
         private static readonly Dictionary<string, OneObjectBase> AllObjects = new Dictionary<string, OneObjectBase>();
+        private static readonly Dictionary<string, OneObjectBase> NativeRequests = new Dictionary<string, OneObjectBase>();
+        private static int _catalogPublication;
+        private static int _session;
+
+        internal static void CatalogPublished() => ++_catalogPublication;
+
         private static readonly Dictionary<string, OneObjectView> AllViews = new Dictionary<string, OneObjectView>();
         
         [AOT.MonoPInvokeCallback(typeof(LibraryMethods.Models.DataObjectWasCachedCallback))]
@@ -551,28 +647,13 @@ namespace Balancy.Dictionaries
         {
             try
             {
-                if (ptr == IntPtr.Zero)
+                // Copy the borrowed JSON before returning to native. Resolve and dispatch on the Unity thread.
+                var json = ptr == IntPtr.Zero ? null : Marshal.PtrToStringAnsi(ptr);
+                var session = _session;
+                _mainThreadInstance.Enqueue(() =>
                 {
-                    if (AllObjects.TryGetValue(id, out var oneObject))
-                    {
-                        _mainThreadInstance.Enqueue(() => { oneObject.ProcessLoadedObject(null); });
-                    } else
-                        Debug.Log("No request object found " + id);
-                }
-                else
-                {
-                    if (AllObjects.TryGetValue(id, out var oneObject))
-                    {
-                        // Unified approach: ptr is always a pointer to a JSON string (all platforms)
-                        string jsonData = Marshal.PtrToStringAnsi(ptr);
-
-                        // Parse JSON to SharedObjectInfo
-                        var sharedObject = JsonUtility.FromJson<SharedObjectInfo>(jsonData);
-                        _mainThreadInstance.Enqueue(() => { oneObject.ProcessLoadedObject(sharedObject); });
-                    }
-                    else
-                        Debug.Log("No request object found " + id);
-                }
+                    if (session == _session) CompleteNativeRequest(id, json);
+                });
             }
             catch (Exception e)
             {
@@ -580,6 +661,20 @@ namespace Balancy.Dictionaries
             }
         }
         
+        private static void CompleteNativeRequest(string id, string json)
+        {
+            if (!NativeRequests.TryGetValue(id, out var request)) return;
+            NativeRequests.Remove(id);
+            if (!AllObjects.TryGetValue(id, out var current)) return;
+            if (request != current)
+            {
+                current.StartLoad(id);
+                return;
+            }
+            var info = json == null ? null : JsonUtility.FromJson<SharedObjectInfo>(json);
+            current.ProcessLoadedObject(info);
+        }
+
         public static AsyncLoadHandler GetSprite(string id, Action<UnityEngine.Sprite> callback)
         {
             var handler = AsyncLoadHandler.CreateHandler();
@@ -601,7 +696,7 @@ namespace Balancy.Dictionaries
             {
                 if (oneObject is OneObjectSprite sprite)
                 {
-                    if (sprite.Status == Status.Loaded)
+                    if (sprite.IsCurrent)
                     {
                         handler.Finish();
                         InvokeCallbackSafely(callback, sprite.Sprite);
@@ -620,11 +715,8 @@ namespace Balancy.Dictionaries
                 }
             }
 
-            if (oneObject.Status == Status.None && !handler.IsFinished())
-            {
-                oneObject.Status = Status.Loading;
-                LibraryMethods.Models.balancyDataObjectLoad(id, DataObjectLoaded);
-            }
+            if (oneObject.Status != Status.Loading && !handler.IsFinished())
+                oneObject.StartLoad(id);
 
             return handler;
         }
@@ -650,7 +742,7 @@ namespace Balancy.Dictionaries
             {
                 if (oneObject is OneObjectPath pathObject)
                 {
-                    if (pathObject.Status == Status.Loaded)
+                    if (pathObject.IsCurrent)
                     {
                         handler.Finish();
                         InvokeCallbackSafely(callback, pathObject.FilePath);
@@ -669,11 +761,8 @@ namespace Balancy.Dictionaries
                 }
             }
 
-            if (oneObject.Status == Status.None && !handler.IsFinished())
-            {
-                oneObject.Status = Status.Loading;
-                LibraryMethods.Models.balancyDataObjectLoad(id, DataObjectLoaded);
-            }
+            if (oneObject.Status != Status.Loading && !handler.IsFinished())
+                oneObject.StartLoad(id);
 
             return handler;
         }
@@ -755,11 +844,7 @@ namespace Balancy.Dictionaries
             if (AllObjects.TryGetValue(id, out var oneObject))
             {
                 oneObject.CancelPending();
-                if (oneObject is OneObjectSprite sprite && sprite.Sprite != null)
-                {
-                    Object.Destroy(sprite.Sprite.texture);
-                    Object.Destroy(sprite.Sprite);
-                }
+                if (oneObject is OneObjectSprite sprite) sprite.ReleaseAssets();
                 AllObjects.Remove(id);
             }
         }
@@ -769,15 +854,13 @@ namespace Balancy.Dictionaries
             foreach (var kvp in AllObjects)
             {
                 kvp.Value.CancelPending();
-                if (kvp.Value is OneObjectSprite sprite && sprite.Sprite != null)
-                {
-                    Object.Destroy(sprite.Sprite.texture);
-                    Object.Destroy(sprite.Sprite);
-                }
+                if (kvp.Value is OneObjectSprite sprite) sprite.ReleaseAssets();
             }
             foreach (var view in AllViews.Values)
                 view.CancelPending();
+            ++_session;
             AllObjects.Clear();
+            NativeRequests.Clear();
             AllViews.Clear();
 #if UNITY_WEBGL && !UNITY_EDITOR
             _preloadContexts.Clear();

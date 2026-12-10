@@ -359,6 +359,8 @@ namespace Balancy
         
         private static void CompleteDataReady(Balancy.Callbacks.DataUpdatedStatus status)
         {
+            // A publication can change the asset catalog without changing a CMS dictionary.
+            Balancy.Dictionaries.DataObjectsManager.CatalogPublished();
             // A CMS update can re-version scripts/views. GetObjectView memoizes resolved
             // views, so invalidate only after the matching script snapshot is ready.
             if (status.IsCMSUpdated)
