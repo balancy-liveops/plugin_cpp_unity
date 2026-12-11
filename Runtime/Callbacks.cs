@@ -262,6 +262,8 @@ namespace Balancy
             OnGameRefreshed += () => Debug.Log(" => Balancy.OnGameRefreshed");
             
             OnDisconnected += reason => Debug.Log(" => Balancy.OnDisconnected: " + reason);
+
+            OnLiveOpsAvailabilityChanged += info => Debug.Log(" => OnLiveOpsAvailabilityChanged: " + info.ContentKind + " unnyId = " + info.ModelId + " => " + info.Change);
         }
         
         internal static void ClearAll()
