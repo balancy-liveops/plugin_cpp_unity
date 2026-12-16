@@ -498,28 +498,36 @@ namespace Balancy
 
         public static void InitPurchaseOffer(OfferInfo offerInfo, Action<bool, string> callback)
         {
-            if (offerInfo?.GameOffer == null)
+            var gameOffer = offerInfo?.GameOffer;
+            if (gameOffer == null)
             {
                 callback?.Invoke(false, Constants.Errors.GameOfferNull);
                 return;
             }
 
-            if (offerInfo.GameOffer.StoreItem == null)
+            var storeItem = gameOffer.StoreItem;
+            if (storeItem == null)
             {
                 callback?.Invoke(false, Constants.Errors.StoreItemNull);
                 return;
             }
 
-            if (offerInfo.GameOffer.StoreItem.Price.Type == PriceType.Hard &&
-                !offerInfo.GameOffer.StoreItem.Price.IsFree())
+            var price = storeItem.Price;
+            if (price == null)
+            {
+                callback?.Invoke(false, Constants.Errors.PurchaseInvalidPriceType);
+                return;
+            }
+
+            if (price.Type == PriceType.Hard && !price.IsFree())
             {
                 HardPurchase(new Actions.BalancyProductInfo(offerInfo), callback);
             }
             else
             {
-                if (!CheckSoftPrice(offerInfo.GameOffer.StoreItem) || !SoftPurchaseGameOffer(offerInfo))
+                if (!CheckSoftPrice(storeItem) || !SoftPurchaseGameOffer(offerInfo))
                 {
-                    switch (offerInfo.GameOffer.StoreItem.Price.Type)
+                    switch (price.Type)
                     {
                         case PriceType.Soft:
                             callback?.Invoke(false, Constants.Errors.PurchaseNotEnoughItems);

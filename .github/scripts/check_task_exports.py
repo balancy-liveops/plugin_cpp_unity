@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Release gate: every shipped Unity native slice must implement the task ABI.
+"""Release gate: every shipped Unity native slice must implement the task and LiveOps notification ABI.
 
 Run after all platform builds. Missing files, unreadable symbol tables, and absent
 exports fail the check. This validates linkage, not on-device runtime behavior.
@@ -10,9 +10,21 @@ import re
 import shutil
 import subprocess
 
-REQUIRED = {'balancyTasks_SetLifecycleCallback', 'balancyTasks_Update',
-            'balancyTasks_ActivateTask', 'balancyTasks_DeactivateTask',
-            'balancyTasks_ClaimReward', 'balancyTasks_RestoreFailedTask'}
+TASK_EXPORTS = {
+    'balancyTasks_SetLifecycleCallback', 'balancyTasks_Update',
+    'balancyTasks_ActivateTask', 'balancyTasks_DeactivateTask',
+    'balancyTasks_ClaimReward', 'balancyTasks_RestoreFailedTask',
+}
+# Unity passes a notification ID on WebGL and a native pointer on other targets.
+NOTIFICATION_FIELDS = ('GetEventInfo', 'GetContentKind', 'GetAvailabilityChange',
+                       'GetModelId', 'GetInstanceId')
+
+
+def required_exports(relative):
+    prefix = 'balancyNotification_' if relative.startswith('WebGL/') else 'balancyNotificationPtr_'
+    return TASK_EXPORTS | {prefix + field for field in NOTIFICATION_FIELDS}
+
+
 ARTIFACTS = [
     ('macOS/libBalancyCore.dylib', ['arm64', 'x86_64']),
     ('Android/arm64-v8a/libBalancyCore.so', [None]),
@@ -47,8 +59,8 @@ def main():
                     if arch: command.append('--arch=' + arch)
                     command.append(str(path))
                 result = subprocess.run(command, text=True, capture_output=True, check=True)
-                names = set(re.findall(r'\b_?(balancyTasks_\w+)\b', result.stdout))
-                missing = REQUIRED - names
+                names = set(re.findall(r'\b_?(balancy(?:Tasks|Notification(?:Ptr)?)_\w+)\b', result.stdout))
+                missing = required_exports(relative) - names
                 if missing: raise RuntimeError('missing: ' + ', '.join(sorted(missing)))
                 print('PASS', label)
             except (OSError, RuntimeError, subprocess.CalledProcessError) as error:

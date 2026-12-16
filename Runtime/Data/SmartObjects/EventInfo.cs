@@ -14,6 +14,7 @@ namespace Balancy.Data.SmartObjects
 		private bool _isFinished;
         
 		public string InstanceId => _instanceId;
+		/// <summary>Returns null while the referenced model is unavailable in the loaded config.</summary>
 		public Balancy.Models.SmartObjects.GameEvent GameEvent => GetModelByUnnyId<Balancy.Models.SmartObjects.GameEvent>(_unnyIdGameEvent);
 		public string GameEventUnnyId => _unnyIdGameEvent;
 

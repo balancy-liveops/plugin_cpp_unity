@@ -3,7 +3,8 @@
     "rootNamespace": "Balancy.Tests",
     "references": [
         "Balancy",
-        "Balancy.WebView"
+        "Balancy.WebView",
+        "Balancy.CheatPanel"
     ],
     "includePlatforms": [
         "Editor"

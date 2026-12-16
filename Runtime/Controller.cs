@@ -359,6 +359,8 @@ namespace Balancy
         
         private static void CompleteDataReady(Balancy.Callbacks.DataUpdatedStatus status)
         {
+            // A publication can change the asset catalog without changing a CMS dictionary.
+            Balancy.Dictionaries.DataObjectsManager.CatalogPublished();
             // A CMS update can re-version scripts/views. GetObjectView memoizes resolved
             // views, so invalidate only after the matching script snapshot is ready.
             if (status.IsCMSUpdated)
@@ -374,6 +376,55 @@ namespace Balancy
         private static void OnProgressUpdate(string fileName, float progress)
         {
             _originalConfig?.OnProgressUpdateCallback?.Invoke(fileName, progress);
+        }
+
+        private static void DispatchAvailabilityChanged(int kind, IntPtr modelId, IntPtr instanceId, int change)
+        {
+            var info = new Callbacks.LiveOpsAvailabilityChangedInfo((Callbacks.LiveOpsContentKind)kind,
+                Marshal.PtrToStringUTF8(modelId), Marshal.PtrToStringUTF8(instanceId),
+                (Callbacks.ContentAvailabilityChange)change);
+            InvokeSubscribersSafely(Callbacks.OnLiveOpsAvailabilityChanged, callback => callback(info));
+        }
+
+#if UNITY_EDITOR || UNITY_STANDALONE || UNITY_ANDROID || UNITY_WSA
+        private static bool _useLegacyEventNotificationLayout;
+
+        private static IntPtr GetDynamicEventInfo(IntPtr notificationPtr)
+        {
+            if (!_useLegacyEventNotificationLayout)
+            {
+                try
+                {
+                    return LibraryMethods.General.balancyNotificationPtr_GetEventInfo(notificationPtr);
+                }
+                catch (EntryPointNotFoundException)
+                {
+                    _useLegacyEventNotificationLayout = true;
+                }
+            }
+
+            // In v1.9.14 all three event notifications share this native prefix.
+            return Marshal.PtrToStructure<Notifications.LiveOpsNotification_OnNewEventActivated>(notificationPtr).EventInfo;
+        }
+#endif
+
+        private static void DispatchEventNotification(Notifications.NotificationType type, IntPtr eventInfoPtr)
+        {
+            // A queued notification may outlive the occurrence's profile.
+            if (eventInfoPtr == IntPtr.Zero) return;
+            if (type == Notifications.NotificationType.OnNewEventActivated)
+            {
+                var active = Profiles.System?.SmartInfo?.FindEventInfo(eventInfoPtr);
+                if (active != null)
+                    InvokeSubscribersSafely(Callbacks.OnNewEventActivated, callback => callback(active));
+                return;
+            }
+
+            var ended = JsonBasedObject.CreateObject<EventInfo>(eventInfoPtr);
+            if (ended == null) return;
+            var subscribers = type == Notifications.NotificationType.OnEventRemoved
+                ? Callbacks.OnEventRemoved : Callbacks.OnEventDeactivated;
+            InvokeSubscribersSafely(subscribers, callback => callback(ended));
         }
 
         [AOT.MonoPInvokeCallback(typeof(Balancy.StatusUpdateCallback))]
@@ -463,49 +514,41 @@ namespace Balancy
                     case Notifications.NotificationType.UserRefreshed:
                         InvokeSubscribersSafely(Balancy.Callbacks.OnGameRefreshed, callback => callback());
                         break;
-                    case Notifications.NotificationType.OnNewEventActivated: {
+                    case Notifications.NotificationType.OnContentAvailabilityChanged: {
 #if UNITY_WEBGL && !UNITY_EDITOR
-                        IntPtr eventInfoPtr = LibraryMethods.General.balancyNotification_GetEventInfo(notificationId);
-                        var eventInfo = Profiles.System.SmartInfo.FindEventInfo(eventInfoPtr);
+                        var kind = LibraryMethods.General.balancyNotification_GetContentKind(notificationId);
+                        var change = LibraryMethods.General.balancyNotification_GetAvailabilityChange(notificationId);
+                        var modelId = LibraryMethods.General.balancyNotification_GetModelId(notificationId);
+                        var instanceId = LibraryMethods.General.balancyNotification_GetInstanceId(notificationId);
 #else
-                        var liveOpsNewEvent = Marshal.PtrToStructure<Notifications.LiveOpsNotification_OnNewEventActivated>(notificationPtr);
-                        var eventInfo = Profiles.System.SmartInfo.FindEventInfo(liveOpsNewEvent.EventInfo);
+                        var kind = LibraryMethods.General.balancyNotificationPtr_GetContentKind(notificationPtr);
+                        var change = LibraryMethods.General.balancyNotificationPtr_GetAvailabilityChange(notificationPtr);
+                        var modelId = LibraryMethods.General.balancyNotificationPtr_GetModelId(notificationPtr);
+                        var instanceId = LibraryMethods.General.balancyNotificationPtr_GetInstanceId(notificationPtr);
 #endif
-                        if (eventInfo != null)
-                            InvokeSubscribersSafely(Balancy.Callbacks.OnNewEventActivated, callback => callback(eventInfo));
+                        DispatchAvailabilityChanged(kind, modelId, instanceId, change);
                         break;
                     }
-                    case Notifications.NotificationType.OnEventDeactivated: {
-#if UNITY_WEBGL && !UNITY_EDITOR
-                        IntPtr eventInfoPtr = LibraryMethods.General.balancyNotification_GetEventInfo(notificationId);
-                        var eventInfo = JsonBasedObject.CreateObject<EventInfo>(eventInfoPtr);
-#else
-                        var liveOpsEvent = Marshal.PtrToStructure<Notifications.LiveOpsNotification_OnEventDeactivated>(notificationPtr);
-                        var eventInfo = JsonBasedObject.CreateObject<EventInfo>(liveOpsEvent.EventInfo);
-#endif
-                        if (eventInfo != null)
-                            InvokeSubscribersSafely(Balancy.Callbacks.OnEventDeactivated, callback => callback(eventInfo));
-                        break;
-                    }
+                    case Notifications.NotificationType.OnNewEventActivated:
+                    case Notifications.NotificationType.OnEventDeactivated:
                     case Notifications.NotificationType.OnEventRemoved: {
 #if UNITY_WEBGL && !UNITY_EDITOR
-                        IntPtr eventInfoPtr = LibraryMethods.General.balancyNotification_GetEventInfo(notificationId);
-                        var eventInfo = JsonBasedObject.CreateObject<EventInfo>(eventInfoPtr);
+                        var eventInfoPtr = LibraryMethods.General.balancyNotification_GetEventInfo(notificationId);
+#elif UNITY_EDITOR || UNITY_STANDALONE || UNITY_ANDROID || UNITY_WSA
+                        var eventInfoPtr = GetDynamicEventInfo(notificationPtr);
 #else
-                        var liveOpsEvent = Marshal.PtrToStructure<Notifications.LiveOpsNotification_OnEventRemoved>(notificationPtr);
-                        var eventInfo = JsonBasedObject.CreateObject<EventInfo>(liveOpsEvent.EventInfo);
+                        var eventInfoPtr = LibraryMethods.General.balancyNotificationPtr_GetEventInfo(notificationPtr);
 #endif
-                        if (eventInfo != null)
-                            InvokeSubscribersSafely(Balancy.Callbacks.OnEventRemoved, callback => callback(eventInfo));
+                        DispatchEventNotification(notificationType, eventInfoPtr);
                         break;
                     }
                     case Notifications.NotificationType.OnNewOfferActivated: {
 #if UNITY_WEBGL && !UNITY_EDITOR
                         IntPtr offerInfoPtr = LibraryMethods.General.balancyNotification_GetOfferInfo(notificationId);
-                        var offerInfo = Profiles.System.SmartInfo.FindOfferInfo(offerInfoPtr);
+                        var offerInfo = Profiles.System?.SmartInfo?.FindOfferInfo(offerInfoPtr);
 #else
                         var notificationTyped = Marshal.PtrToStructure<Notifications.LiveOpsNotification_OnNewOfferActivated>(notificationPtr);
-                        var offerInfo = Profiles.System.SmartInfo.FindOfferInfo(notificationTyped.OfferInfo);
+                        var offerInfo = Profiles.System?.SmartInfo?.FindOfferInfo(notificationTyped.OfferInfo);
 #endif
                         if (offerInfo != null)
                             InvokeSubscribersSafely(Balancy.Callbacks.OnNewOfferActivated, callback => callback(offerInfo));
@@ -529,10 +572,10 @@ namespace Balancy
                     case Notifications.NotificationType.OnNewOfferGroupActivated: {
 #if UNITY_WEBGL && !UNITY_EDITOR
                         IntPtr offerGroupInfoPtr = LibraryMethods.General.balancyNotification_GetOfferGroupInfo(notificationId);
-                        var offerInfo = Profiles.System.SmartInfo.FindOfferGroupInfo(offerGroupInfoPtr);
+                        var offerInfo = Profiles.System?.SmartInfo?.FindOfferGroupInfo(offerGroupInfoPtr);
 #else
                         var notificationTyped = Marshal.PtrToStructure<Notifications.LiveOpsNotification_OnNewOfferGroupActivated>(notificationPtr);
-                        var offerInfo = Profiles.System.SmartInfo.FindOfferGroupInfo(notificationTyped.OfferInfo);
+                        var offerInfo = Profiles.System?.SmartInfo?.FindOfferGroupInfo(notificationTyped.OfferInfo);
 #endif
                         if (offerInfo != null)
                             InvokeSubscribersSafely(Balancy.Callbacks.OnNewOfferGroupActivated, callback => callback(offerInfo));
@@ -553,23 +596,25 @@ namespace Balancy
                     case Notifications.NotificationType.OnABTestStarted: {
 #if UNITY_WEBGL && !UNITY_EDITOR
                         IntPtr abTestInfoPtr = LibraryMethods.General.balancyNotification_GetAbTestInfo(notificationId);
-                        var abTestInfo = Profiles.System.TestsInfo.FindAbTestInfo(abTestInfoPtr);
+                        var abTestInfo = Profiles.System?.TestsInfo?.FindAbTestInfo(abTestInfoPtr);
 #else
                         var notificationTyped = Marshal.PtrToStructure<Notifications.LiveOpsNotification_ABTestStarted>(notificationPtr);
-                        var abTestInfo = Profiles.System.TestsInfo.FindAbTestInfo(notificationTyped.ABTestInfo);
+                        var abTestInfo = Profiles.System?.TestsInfo?.FindAbTestInfo(notificationTyped.ABTestInfo);
 #endif
-                        InvokeSubscribersSafely(Balancy.Callbacks.OnNewAbTestStarted, callback => callback(abTestInfo));
+                        if (abTestInfo != null)
+                            InvokeSubscribersSafely(Balancy.Callbacks.OnNewAbTestStarted, callback => callback(abTestInfo));
                         break;
                     }
                     case Notifications.NotificationType.OnABTestEnded: {
 #if UNITY_WEBGL && !UNITY_EDITOR
                         IntPtr abTestInfoPtr = LibraryMethods.General.balancyNotification_GetAbTestInfo(notificationId);
-                        var abTestInfo = Profiles.System.TestsInfo.FindAbTestInfo(abTestInfoPtr);
+                        var abTestInfo = Profiles.System?.TestsInfo?.FindAbTestInfo(abTestInfoPtr);
 #else
                         var notificationTyped = Marshal.PtrToStructure<Notifications.LiveOpsNotification_ABTestEnded>(notificationPtr);
-                        var abTestInfo = Profiles.System.TestsInfo.FindAbTestInfo(notificationTyped.ABTestInfo);
+                        var abTestInfo = Profiles.System?.TestsInfo?.FindAbTestInfo(notificationTyped.ABTestInfo);
 #endif
-                        InvokeSubscribersSafely(Balancy.Callbacks.OnAbTestEnded, callback => callback(abTestInfo));
+                        if (abTestInfo != null)
+                            InvokeSubscribersSafely(Balancy.Callbacks.OnAbTestEnded, callback => callback(abTestInfo));
                         break;
                     }
                     case Notifications.NotificationType.OnSegmentUpdated: {
@@ -586,16 +631,17 @@ namespace Balancy
                     case Notifications.NotificationType.OnDailyBonusUpdated: {
 #if UNITY_WEBGL && !UNITY_EDITOR
                         IntPtr dailyBonusInfoPtr = LibraryMethods.General.balancyNotification_GetDailyBonusInfo(notificationId);
-                        var dailyInfo = Profiles.System.LiveOpsInfo.FindDailyBonusInfo(dailyBonusInfoPtr);
+                        var dailyInfo = Profiles.System?.LiveOpsInfo?.FindDailyBonusInfo(dailyBonusInfoPtr);
                         if (dailyInfo == null && dailyBonusInfoPtr != IntPtr.Zero)
                             dailyInfo = JsonBasedObject.CreateObject<DailyBonusInfo>(dailyBonusInfoPtr);
 #else
                         var notificationTyped = Marshal.PtrToStructure<Notifications.LiveOpsNotification_DailyBonusUpdated>(notificationPtr);
-                        var dailyInfo = Profiles.System.LiveOpsInfo.FindDailyBonusInfo(notificationTyped.DailyBonusInfo);
+                        var dailyInfo = Profiles.System?.LiveOpsInfo?.FindDailyBonusInfo(notificationTyped.DailyBonusInfo);
                         if (dailyInfo == null && notificationTyped.DailyBonusInfo != IntPtr.Zero)
                             dailyInfo = JsonBasedObject.CreateObject<DailyBonusInfo>(notificationTyped.DailyBonusInfo);
 #endif
-                        InvokeSubscribersSafely(Balancy.Callbacks.OnDailyBonusUpdated, callback => callback(dailyInfo));
+                        if (dailyInfo != null)
+                            InvokeSubscribersSafely(Balancy.Callbacks.OnDailyBonusUpdated, callback => callback(dailyInfo));
                         break;
                     }
                     case Notifications.NotificationType.OnShopUpdated: {
@@ -646,12 +692,12 @@ namespace Balancy
                     case Notifications.NotificationType.OnShopSlotWasPurchased: {
 #if UNITY_WEBGL && !UNITY_EDITOR
                         IntPtr shopSlotPtr = LibraryMethods.General.balancyNotification_GetShopSlot(notificationId);
-                        var offerInfo = Profiles.System.ShopsInfo.FindShopSlot(shopSlotPtr);
+                        var offerInfo = Profiles.System?.ShopsInfo?.FindShopSlot(shopSlotPtr);
                         if (offerInfo == null)
                             offerInfo = JsonBasedObject.CreateObject<Balancy.Data.SmartObjects.ShopSlot>(shopSlotPtr);
 #else
                         var notificationTyped = Marshal.PtrToStructure<Notifications.PurchaseNotification_ShopSlotWasPurchased>(notificationPtr);
-                        var offerInfo = Profiles.System.ShopsInfo.FindShopSlot(notificationTyped.ShopSlot);
+                        var offerInfo = Profiles.System?.ShopsInfo?.FindShopSlot(notificationTyped.ShopSlot);
                         if (offerInfo == null)
                             offerInfo = JsonBasedObject.CreateObject<Balancy.Data.SmartObjects.ShopSlot>(notificationTyped.ShopSlot);
 #endif
@@ -661,12 +707,12 @@ namespace Balancy
                     case Notifications.NotificationType.OnOfferWasPurchased: {
 #if UNITY_WEBGL && !UNITY_EDITOR
                         IntPtr offerInfoPtr = LibraryMethods.General.balancyNotification_GetOfferInfo(notificationId);
-                        var offerInfo = Profiles.System.SmartInfo.FindOfferInfo(offerInfoPtr);
+                        var offerInfo = Profiles.System?.SmartInfo?.FindOfferInfo(offerInfoPtr);
                         if (offerInfo == null)
                             offerInfo = JsonBasedObject.CreateObject<OfferInfo>(offerInfoPtr);
 #else
                         var notificationTyped = Marshal.PtrToStructure<Notifications.PurchaseNotification_OfferWasPurchased>(notificationPtr);
-                        var offerInfo = Profiles.System.SmartInfo.FindOfferInfo(notificationTyped.OfferInfo);
+                        var offerInfo = Profiles.System?.SmartInfo?.FindOfferInfo(notificationTyped.OfferInfo);
                         if (offerInfo == null)
                             offerInfo = JsonBasedObject.CreateObject<OfferInfo>(notificationTyped.OfferInfo);
 #endif
@@ -687,13 +733,13 @@ namespace Balancy
 #if UNITY_WEBGL && !UNITY_EDITOR
                         IntPtr offerGroupInfoPtr = LibraryMethods.General.balancyNotification_GetOfferGroupInfo(notificationId);
                         int storeItemIndex = LibraryMethods.General.balancyNotification_GetStoreItemIndexInGroupOffer(notificationId);
-                        var offerGroupInfo = Profiles.System.SmartInfo.FindOfferGroupInfo(offerGroupInfoPtr);
+                        var offerGroupInfo = Profiles.System?.SmartInfo?.FindOfferGroupInfo(offerGroupInfoPtr);
                         if (offerGroupInfo == null)
                             offerGroupInfo = JsonBasedObject.CreateObject<OfferGroupInfo>(offerGroupInfoPtr);
 #else
                         var notificationTyped = Marshal.PtrToStructure<Notifications.PurchaseNotification_OfferGroupWasPurchased>(notificationPtr);
                         int storeItemIndex = notificationTyped.StoreItemIndexInGroupOffer;
-                        var offerGroupInfo = Profiles.System.SmartInfo.FindOfferGroupInfo(notificationTyped.OfferGroupInfo);
+                        var offerGroupInfo = Profiles.System?.SmartInfo?.FindOfferGroupInfo(notificationTyped.OfferGroupInfo);
                         if (offerGroupInfo == null)
                             offerGroupInfo = JsonBasedObject.CreateObject<OfferGroupInfo>(notificationTyped.OfferGroupInfo);
 #endif

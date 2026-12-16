@@ -72,13 +72,13 @@ OnStart is called on activation, failed-task restoration, profile reload and the
 restart at its event's next instance (see "When the task's event ends" below).
 OnStop releases subscriptions on completion, failure, deactivation, replacement, the
 end of its event and SDK shutdown. Hooks run on Unity's main thread after native
-mutation, never while holding the native mutation lock. A run that ends before queued
-OnStart is delivered is skipped. OnStart exceptions are logged and OnStop is attempted
+mutation, never while holding the native mutation lock. Queued OnStart is skipped if the record is gone,
+its RunId changed or its status is no longer InProgress. OnStart exceptions are logged and OnStop is attempted
 for cleanup; no reward is automatically granted on handler failure.
 
 Keep the **CustomTaskContext**, not just TaskInfo, in asynchronous callbacks. Its
-immutable RunId identifies one activation. Reactivation/restoration/reload and the
-restart at its event's next instance renew that token, so an old callback cannot
+immutable RunId identifies one activation. Reactivation, restoration and a restart
+on reload or at the next event renew that token, so an old callback cannot
 update the new run. OnStop invalidates the handler's context. The SDK persists
 progress/status, not arbitrary C# handler fields; put additional game state in a
 player profile and reconnect events in OnStart.
@@ -123,25 +123,30 @@ of game events on a modified client. Authoritative rewards require server valida
 
 ### When the task's event ends
 
-A task activated with a GameEvent (the second argument of ActivateTask) stops when
-that event ends: when its instance finishes and `Callbacks.OnEventDeactivated` reports
-it. The record stays, with its progress and InProgress status, so play after the end
-can't raise what the event pays at its wrap-up. Built-in tasks stop counting. A custom
-task gets OnStop, and mutations through any context of that run return false, but
-context.Info keeps returning the record because the RunId doesn't change.
+This behavior requires Unity native libraries built from a version of
+[Balancy Core that includes PR #15](https://github.com/balancy-liveops/balancy_cpp/pull/15).
 
-While the finished instance stays listed (ManualRemove, until StopEventManually), a
-profile reload doesn't start the task again: OnStart doesn't run and the RunId isn't
-renewed. ActivateTask with that event resets the record without starting it. When the
-event's next instance starts (`Callbacks.OnNewEventActivated`), the task restarts with
-the progress it had: built-in tracking resumes, and a custom task gets OnStart with a
-new context and RunId. Once the finished instance is removed, a profile reload also
-starts the task again, before the next instance. Deactivate the task at the wrap-up if
-it shouldn't count again; ActivateTask resets its progress for a new round.
+If you pass a GameEvent to `ActivateTask`, tracking stops when the SDK processes
+the event's end (`Callbacks.OnEventDeactivated`). An in-progress task keeps its
+progress, status and `RunId`. Built-in tasks stop counting. Custom tasks receive
+`OnStop`. The old `context.Info` can still read that record, but progress changes
+through that run fail.
 
-Tasks activated without an event, or with an event that has no listed instance, keep
-counting.
+With `ManualRemove`, read the stored progress to show results and award prizes.
+**Calling `ActivateTask` again resets progress**, even while the finished event
+is still listed. Neither that call nor a profile reload starts tracking again while
+the finished event remains listed. A reload leaves the stopped task's token unchanged.
 
+If you keep the task, the next instance (`Callbacks.OnNewEventActivated`) resumes
+an in-progress task with its saved progress and a new `RunId`. Once the finished
+instance is removed, a reload can also resume it before the next instance starts.
+To retire a task, call `DeactivateTask` after awarding prizes and before
+`StopEventManually`. Tasks activated without an event or with no listed instance
+continue to count as before.
+
+If the event ends before a queued `OnStart` runs, the record can still match the
+token and remain `InProgress`. In that case the handler can receive `OnStart`
+immediately followed by `OnStop`. The stopped run already rejects progress changes.
 
 ### Custom progress and completion contract
 
@@ -195,12 +200,11 @@ with identical IDs. Both can operate on that run; neither invalidates the other.
 They share the same underlying TaskInfo, so completing through one prevents further
 progress changes through both.
 
-A context variable never automatically becomes null. After restart/restore/profile
-reload, its old RunId no longer matches: mutation returns false and context.Info
-returns null. After deactivation, context.Info is also null. After completion or
+A context variable never automatically becomes null. When a restart or restore changes the
+RunId, mutations fail and context.Info returns null. After deactivation, context.Info is also null. After completion or
 failure, context.Info may still return the terminal record while mutations fail.
 After the task's event ends, context.Info still returns the InProgress record while
-mutations fail, until the event's next instance restarts the task under a new RunId.
+mutations fail, until the record is removed or its RunId changes.
 OnStop also invalidates the particular context delivered to the lifecycle hooks.
 Independently created contexts are still protected by native RunId/status checks.
 
@@ -243,8 +247,7 @@ restoration, reloading an in-progress task and its event's next instance. OnStop
 cleans up a previously started handler on completion, failure, deactivation,
 replacement, the end of its event and SDK teardown. Claim does not trigger another
 OnStop because completion already stopped tracking. The hooks run on the Unity main
-thread after native mutation; a run already ended before dispatch is skipped and
-therefore does not necessarily produce a start/stop pair.
+thread after native mutation. See “When the task's event ends” for queued starts.
 
 Class construction still uses the existing CMS.OnTypeRequested factory and inheritance
 fallback. GeneratedMain already registers the generated factory (including TestTask).
@@ -266,7 +269,7 @@ audit for the focused regression coverage and platform limitations.
 
 Activation/restart and failed restoration publish a single RunId. Contexts captured
 from their notifications remain valid for that run; profile/manager reload deliberately
-starts a new run token, except for a task whose event has ended, which stays stopped.
+starts a new run token, unless the finished event is still listed.
 OnStop is invoked at most once per started handler, including when OnStart calls
 Main.Stop() and then throws. Context invalidation happens before OnStop.
 
@@ -291,4 +294,4 @@ An active `TaskCondition` or `TaskFieldNumber` observes changes to its task conf
 
 Built-in task wrappers are fallbacks for the existing C# `CMS.OnTypeRequested` and TypeScript `CMS.onTypeRequested` factory callbacks. A callback that previously handled a task template keeps its priority. TypeScript explicitly registered constructors (`CMS.register`) retain priority over the callback. Both numeric progress helpers reject NaN and infinity.
 
-Progress/status changes are published atomically: list listeners see a coherent task snapshot before property notifications. Updates that leave progress, status and numeric progress unchanged do not publish list notifications. Reload deliberately renews RunId even for existing built-in tasks, which writes that field to the profile; a task whose event has ended stays stopped and keeps its RunId. Legacy event/offer listeners using ConditionsManager have their own deferred queue, so an override-triggered transition can take two SDK frames. These are explicit timing/persistence changes; Own, Collect, Spend and streak completion rules remain unchanged.
+Progress/status changes are published atomically: list listeners see a coherent task snapshot before property notifications. Updates that leave progress, status and numeric progress unchanged do not publish list notifications. Reload deliberately renews RunId even for existing built-in tasks, which writes that field to the profile. While a finished event remains listed, its stopped tasks keep their RunId on reload. Legacy event/offer listeners using ConditionsManager have their own deferred queue, so an override-triggered transition can take two SDK frames. These are explicit timing/persistence changes; Own, Collect, Spend and streak completion rules remain unchanged.

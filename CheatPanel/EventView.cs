@@ -38,6 +38,11 @@ namespace Balancy.Cheats
 
         public void Init(GameEvent gameEvent, bool isActive)
         {
+            if (gameEvent == null)
+            {
+                gameObject.SetActive(false);
+                return;
+            }
             _gameEvent = gameEvent;
             _isActive = isActive;
             title.text = gameEvent.Name.Value;

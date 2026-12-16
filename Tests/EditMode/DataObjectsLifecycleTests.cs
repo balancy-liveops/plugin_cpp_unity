@@ -135,6 +135,94 @@ namespace Balancy.Tests
             Assert.That(handler.GetStatus(), Is.EqualTo(AsyncLoadHandler.Status.Finished));
         }
 
+        [TestCase(true)]
+        [TestCase(false)]
+        public void PublishedCatalogRechecksRequestedObjectsAndCoalescesWaiters(bool sprite)
+        {
+            const string id = "publication-test";
+            const BindingFlags flags = BindingFlags.Static | BindingFlags.NonPublic;
+            var requests = (IDictionary)ManagerType.GetField("NativeRequests", flags).GetValue(null);
+            var complete = ManagerType.GetMethod("CompleteNativeRequest", flags);
+            var publish = ManagerType.GetMethod("CatalogPublished", flags);
+            var cache = ManagerType.GetField("CACHE_PATH", flags);
+            var previousCache = cache.GetValue(null);
+            var folder = System.IO.Path.Combine(System.IO.Path.GetTempPath(), Guid.NewGuid().ToString());
+            System.IO.Directory.CreateDirectory(folder);
+            var pixels = new Texture2D(2, 2);
+            var outputs = new System.Collections.Generic.List<object>();
+            var sprites = new System.Collections.Generic.HashSet<Sprite>();
+            var entry = Activator.CreateInstance(sprite ? ManagerType.GetNestedType("OneObjectSprite", BindingFlags.NonPublic) : PathType, true);
+            AllObjects.Add(id, entry);
+            void Lookup()
+            {
+                if (sprite)
+                    DataObjectsManager.GetSprite(id, value => { outputs.Add(value); if (value != null) sprites.Add(value); });
+                else
+                    DataObjectsManager.GetObject(id, value => outputs.Add(value));
+            }
+            void Reply(string file, int ppu)
+            {
+                var json = file == null ? null : "{\"LocationPath\":\"" + file + "\",\"PixelsPerUnit\":" + ppu + "}";
+                complete.Invoke(null, new object[] { id, json });
+            }
+            try
+            {
+                cache.SetValue(null, folder + System.IO.Path.DirectorySeparatorChar);
+                var png = pixels.EncodeToPNG();
+                System.IO.File.WriteAllBytes(System.IO.Path.Combine(folder, "v1.png"), png);
+                System.IO.File.WriteAllBytes(System.IO.Path.Combine(folder, "v2.png"), png);
+                // Supply native metadata completions explicitly. The public lookups still share the normal cache.
+                requests[id] = entry;
+                Lookup(); Reply("v1.png", 70);
+                var original = outputs[0];
+                publish.Invoke(null, null);
+                requests[id] = entry;
+                Lookup(); Lookup();
+                Assert.That(outputs.Count, Is.EqualTo(1));
+                Reply("v2.png", 110);
+                Assert.That(outputs.Count, Is.EqualTo(3));
+                Assert.That(outputs[1], Is.EqualTo(outputs[2]));
+                if (sprite)
+                {
+                    Assert.That(((Sprite)original).pixelsPerUnit, Is.EqualTo(70));
+                    Assert.That(((Sprite)outputs[1]).pixelsPerUnit, Is.EqualTo(110));
+                }
+                else StringAssert.EndsWith("v2.png", (string)outputs[1]);
+                publish.Invoke(null, null);
+                requests[id] = entry;
+                Lookup(); Reply("v2.png", 110);
+                Assert.That(outputs[3], Is.EqualTo(outputs[1]));
+                if (sprite)
+                {
+                    publish.Invoke(null, null);
+                    requests[id] = entry;
+                    Lookup(); Reply("v2.png", 135);
+                    Assert.That(((Sprite)outputs[4]).pixelsPerUnit, Is.EqualTo(135));
+                }
+                publish.Invoke(null, null);
+                requests[id] = entry;
+                Lookup(); Reply(null, 0);
+                Assert.That(outputs[outputs.Count - 1], Is.Null);
+                requests[id] = entry;
+                Lookup(); Reply("v2.png", 135);
+                Assert.That(outputs[outputs.Count - 1], Is.Not.Null);
+            }
+            finally
+            {
+                AllObjects.Remove(id);
+                requests.Remove(id);
+                foreach (var value in sprites)
+                {
+                    var texture = value.texture;
+                    UnityEngine.Object.DestroyImmediate(value);
+                    UnityEngine.Object.DestroyImmediate(texture);
+                }
+                UnityEngine.Object.DestroyImmediate(pixels);
+                cache.SetValue(null, previousCache);
+                System.IO.Directory.Delete(folder, true);
+            }
+        }
+
         [TestCase(null)]
         [TestCase("")]
         public void EmptyDataObjectIdCompletesWithoutCrossingNativeBoundary(string id)
