@@ -276,6 +276,13 @@ namespace Balancy
             LibraryMethods.API.balancySteamComplete(orderId, callbackResult.CallbackId, callbackResult.StaticCallback);
         }
 
+        /// <summary>Complete a purchase rejected by the payment provider before server validation.</summary>
+        public static void FailHardPurchase(Actions.BalancyProductInfo productInfo, string error)
+        {
+            if (productInfo != null)
+                InvokePurchaseCallback(GetCallbackData(productInfo)?.Callback, false, error);
+        }
+
         public static void FinalizedHardPurchase(Actions.PurchaseResult result,
             Balancy.Actions.BalancyProductInfo productInfo, Core.PaymentInfo paymentInfo,
             Action<bool, bool> validationCallback, bool requireReceiptValidation = true)

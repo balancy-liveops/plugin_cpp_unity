@@ -304,7 +304,7 @@ namespace Balancy
                     int errorCode = response.ErrorCode;
                     string errorMessage = response.ErrorMessage;
 #endif
-                    Core.Responses.Product product = ConstructProductWebGL(dataPtr, 0);
+                    Core.Responses.Product product = dataPtr == IntPtr.Zero ? null : ConstructProductWebGL(dataPtr, 0);
 
                     var res = new Core.Responses.ProductResponseData
                     {
@@ -686,6 +686,12 @@ namespace Balancy
                 Balancy.LibraryMethods.API.balancyAuth_NameAndPassword(name, password, callbackResult.CallbackId, callbackResult.StaticCallback);
             }
                         
+            /// <summary>Sign in with an EroLabs profile, linking the current Balancy session when available.</summary>
+            public static void WithErolabs(string userId, string token, Balancy.Core.ResponseCallback<Balancy.Core.Responses.AuthResponseData> callback) {
+                var result = ProtectedFromGCCallback(callback);
+                Balancy.LibraryMethods.API.balancyAuth_Erolabs(userId, token, result.CallbackId, result.StaticCallback);
+            }
+
             public static void WithNutaku(string userId, string token, Balancy.Core.ResponseCallback<Balancy.Core.Responses.AuthResponseData> callback) {
                 var callbackResult = ProtectedFromGCCallback(callback);
                 Balancy.LibraryMethods.API.balancyAuth_Nutaku(userId, token, callbackResult.CallbackId, callbackResult.StaticCallback);

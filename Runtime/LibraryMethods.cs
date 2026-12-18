@@ -872,6 +872,8 @@ namespace Balancy
             public static extern int balancyBattlePass_getRewardStatus(IntPtr bpLinePointer, int index);
             
             [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
+            public static extern void balancyAuth_Erolabs(string userId, string token, int callbackId, ResponseCallback callback);
+            [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
             public static extern void balancyAuth_Nutaku(string userId, string token, int callbackId, ResponseCallback callback);
             [DllImport(DllName, CallingConvention = CallingConvention.Cdecl)]
             public static extern void balancyAuth_PrepareHoolipay(string origin, [MarshalAs(UnmanagedType.I1)] bool loginOnly, int callbackId, ResponseCallback callback);
