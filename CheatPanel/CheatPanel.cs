@@ -62,6 +62,16 @@ namespace Balancy.Cheats
             });
         }
 
+        private void OnEnable() => Balancy.Callbacks.OnLiveOpsAvailabilityChanged += OnAvailabilityChanged;
+
+        private void OnDisable() => Balancy.Callbacks.OnLiveOpsAvailabilityChanged -= OnAvailabilityChanged;
+
+        private void OnAvailabilityChanged(Callbacks.LiveOpsAvailabilityChangedInfo info)
+        {
+            // Refresh counts and A/B assignments on the next Update, even between timer ticks.
+            refreshTimeLeft = 0;
+        }
+
         private void Update()
         {
             if (!Balancy.Main.IsReadyToUse)
@@ -154,14 +164,18 @@ namespace Balancy.Cheats
 
         private string PrepareABTestsInfoText()
         {
-            UnnyProfile profile = Profiles.System;
-            var info = profile.TestsInfo;
+            var info = Profiles.System?.TestsInfo;
+            if (info == null)
+                return string.Empty;
+
             string result = string.Empty;
-            for(int i = 0;i < info.Tests.Count;i++)
+            for (int i = 0; i < info.Tests.Count; i++)
             {
-                var test = info.Tests[i];
-                result +=
-                    $"{test.Test.UnnyId} - {test.Test.Name}, group = {test.Variant.Name} -- Finished = {test.Finished}\n";
+                var assignment = info.Tests[i];
+                var test = assignment.Test;
+                var variant = assignment.Variant;
+                string testLabel = test == null ? "Unavailable test" : $"{test.UnnyId} - {test.Name}";
+                result += $"{testLabel}, group = {variant?.Name ?? "Unavailable variant"} -- Finished = {assignment.Finished}\n";
             }
 
             if (info.AvoidedTests.Length > 0)

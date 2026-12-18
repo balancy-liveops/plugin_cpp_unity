@@ -33,6 +33,7 @@ namespace Balancy.Core
             OnNewEventActivated = 100,
             OnEventDeactivated = 101,
             OnEventRemoved = 113,
+            OnContentAvailabilityChanged = 114,
             OnNewOfferActivated = 102,
             OnOfferDeactivated = 103,
             OnNewOfferGroupActivated = 104,
